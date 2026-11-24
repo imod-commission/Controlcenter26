@@ -730,7 +730,14 @@ static void CC26HuntSubLayers(CALayer *layer, int depth) {
 // Hide any big liquid-glass view/layer that is not part of our own page.
 static void CC26HuntExpandedGlass(void) {
     if (!gCCAModuleExpanded) return;
-    for (UIWindow *window in UIApplication.sharedApplication.windows) {
+    // Only Control Center's own window: walking every window of SpringBoard on each tick
+    // made the long-press expand and collapse stutter.
+    NSMutableArray<UIWindow *> *windows = [NSMutableArray array];
+    for (UIWindow *w in UIApplication.sharedApplication.windows) {
+        if (!w.hidden && [NSStringFromClass(w.class) containsString:@"ControlCenter"]) [windows addObject:w];
+    }
+    if (!windows.count) windows = [UIApplication.sharedApplication.windows mutableCopy];
+    for (UIWindow *window in windows) {
         UIView *page = [window viewWithTag:kCC26EmbeddedPageTag];
         if (page.superview && page.superview.subviews.lastObject != page) [page.superview bringSubviewToFront:page];   // stock module must not sit above our buttons
         NSMutableArray<UIView *> *queue = [NSMutableArray arrayWithObject:window];
@@ -757,10 +764,10 @@ static void CC26StartGlassHunt(void) {
     // fast while the module opens (the stock glass shows up then), relaxed afterwards: the hunt
     // walks every view of every window, running it 20 times a second all the time made it laggy
     __block NSUInteger ticks = 0;
-    sCC26HuntTimer = [NSTimer scheduledTimerWithTimeInterval:0.05 repeats:YES block:^(NSTimer *t) {
+    sCC26HuntTimer = [NSTimer scheduledTimerWithTimeInterval:0.1 repeats:YES block:^(NSTimer *t) {
         if (!gCCAModuleExpanded) { [t invalidate]; sCC26HuntTimer = nil; return; }
         ticks++;
-        if (ticks > 24 && ticks % 6 != 0) return;
+        if (ticks > 12 && ticks % 4 != 0) return;
         CC26HuntExpandedGlass();
     }];
 }

@@ -446,8 +446,24 @@ static CGRect CC26VisibleFrame(UIViewController *m, UIViewController *overlay) {
     UIViewController *col = ModuleCollection(overlay);
     if (col.view) {
         CATransform3D sub = col.view.layer.sublayerTransform;
-        f.origin.x += sub.m41;
-        f.origin.y += sub.m42;
+        if (fabs(sub.m41) > 0.5 || fabs(sub.m42) > 0.5) {
+            // The page shift is the collection's sublayerTransform. Add it only when the view
+            // conversion above left it out; adding it twice put every page after the first
+            // off screen (no edit chrome, no drag there).
+            UIView *child = m.view;
+            while (child.superview && child.superview != col.view) child = child.superview;
+            BOOL included = NO;
+            if (child.superview == col.view) {
+                CGRect a = [child convertRect:child.bounds toView:col.view];
+                CGRect b = child.frame;
+                included = fabs((CGRectGetMinY(a) - CGRectGetMinY(b)) - sub.m42) < 1.0 &&
+                           fabs((CGRectGetMinX(a) - CGRectGetMinX(b)) - sub.m41) < 1.0;
+            }
+            if (!included) {
+                f.origin.x += sub.m41;
+                f.origin.y += sub.m42;
+            }
+        }
     }
     return f;
 }
@@ -535,6 +551,43 @@ static NSArray<NSNumber *> *CC26KnownBaseSize(NSString *mid) {
 static void CC26EnsureBaseSize(UIViewController *m, UIViewController *ov) {
     NSString *mid = CC26Mid(m);
     if (!mid.length) return;
+
+    // A CCSupport module (e.g. a 4x2 weather widget) states its own size; at that size it
+    // draws its own content, so it is not a 1x1 module that was resized.
+    {
+        id module = nil;
+        @try { module = [m valueForKey:@"module"]; } @catch (__unused NSException *e) {}
+        if (!module) { @try { module = [m valueForKey:@"contentModule"]; } @catch (__unused NSException *e) {} }
+        SEL sizeSel = NSSelectorFromString(@"moduleSizeForOrientation:");
+        CCUILayoutSize s = {0, 0};
+        if ([module respondsToSelector:sizeSel]) {
+            s = ((CCUILayoutSize (*)(id, SEL, int))objc_msgSend)(module, sizeSel, 0);
+        }
+        if (!s.width || !s.height || (s.width == 1 && s.height == 1)) {
+            // CCSupport takes the size from the bundle's Info.plist (CCSModuleSize) instead.
+            NSBundle *b = module ? [NSBundle bundleForClass:[module class]] : nil;
+            NSDictionary *info = b.infoDictionary;
+            if (![info[@"CCSModuleSize"] isKindOfClass:NSDictionary.class]) info = [NSBundle bundleWithIdentifier:mid].infoDictionary;
+            NSDictionary *cs = info[@"CCSModuleSize"];
+            NSDictionary *pt = [cs isKindOfClass:NSDictionary.class] ? cs[@"Portrait"] : nil;
+            if ([pt isKindOfClass:NSDictionary.class]) {
+                s.width  = (NSUInteger)[pt[@"Width"] integerValue];
+                s.height = (NSUInteger)[pt[@"Height"] integerValue];
+            }
+        }
+        {
+            if (s.width && s.height && (s.width != 1 || s.height != 1) &&
+                s.width <= kCC26Cols && s.height <= kCC26Rows) {
+                CC26NoteNativeSize(mid, s);
+                NSArray *nat = @[@(s.width), @(s.height)];
+                if (![gEditBaseSizes[mid] isEqualToArray:nat]) {
+                    gEditBaseSizes[mid] = nat;
+                    CC26SaveStore();
+                }
+                return;
+            }
+        }
+    }
 
     NSArray<NSNumber *> *known = CC26KnownBaseSize(mid);
     if (known.count == 2) {
@@ -976,6 +1029,10 @@ static void CC26SetRadius(CALayer *layer, CGFloat radius, BOOL animate) {
         CALayer *pl = layer.presentationLayer;
         from = pl ? pl.cornerRadius : layer.cornerRadius;
     }
+    // A continuous corner bigger than half the short side draws as a diamond: never go past it.
+    CGSize ls = layer.bounds.size;
+    if (ls.width > 1.0 && ls.height > 1.0) radius = MIN(radius, floor(MIN(ls.width, ls.height) * 0.5));
+    if (from > radius && ls.width > 1.0 && ls.height > 1.0) from = MIN(from, floor(MIN(ls.width, ls.height) * 0.5));
     layer.cornerRadius = radius;
     layer.cornerCurve = kCACornerCurveContinuous;
     layer.masksToBounds = YES;
@@ -1006,6 +1063,106 @@ static void CC26RunMaybeWithoutAnimation(void (^block)(void)) {
     }
 }
 
+// CC18LiquidGlass draws its glass with a shader from lgShapeRect and lgShapeCornerRadius.
+// A radius past half the shape's short side draws the module as a diamond: clamp it.
+static void (*CC26Orig_setLgShapeCornerRadius)(id, SEL, CGFloat);
+static void (*CC26Orig_setLgShapeRect)(id, SEL, CGRect);
+static CGFloat CC26LGClamp(id obj, CGFloat r) {
+    CGRect rect = CGRectZero;
+    if ([obj respondsToSelector:NSSelectorFromString(@"lgShapeRect")])
+        rect = ((CGRect (*)(id, SEL))objc_msgSend)(obj, NSSelectorFromString(@"lgShapeRect"));
+    CGSize s = rect.size;
+    if ((s.width < 1.0 || s.height < 1.0) && [obj respondsToSelector:@selector(bounds)])
+        s = ((CGRect (*)(id, SEL))objc_msgSend)(obj, @selector(bounds)).size;
+    if (s.width >= 1.0 && s.height >= 1.0) r = MIN(r, floor(MIN(s.width, s.height) * 0.5));
+    return r;
+}
+static void CC26Hook_setLgShapeCornerRadius(id self, SEL _cmd, CGFloat r) {
+    CC26Orig_setLgShapeCornerRadius(self, _cmd, CC26LGClamp(self, r));
+}
+static void CC26Hook_setLgShapeRect(id self, SEL _cmd, CGRect rect) {
+    CC26Orig_setLgShapeRect(self, _cmd, rect);
+    if (CC26Orig_setLgShapeCornerRadius && [self respondsToSelector:NSSelectorFromString(@"lgShapeCornerRadius")]) {
+        CGFloat r = ((CGFloat (*)(id, SEL))objc_msgSend)(self, NSSelectorFromString(@"lgShapeCornerRadius"));
+        CGFloat c = CC26LGClamp(self, r);
+        if (c < r - 0.01) CC26Orig_setLgShapeCornerRadius(self, NSSelectorFromString(@"setLgShapeCornerRadius:"), c);
+    }
+}
+// With lgShapeCornerRadius 0 the shader reads layer.cornerRadius; LiquidGlass sets 35 even on a 54 pt view
+// (now playing artwork), which draws a diamond. Clamp the view's and its backdrop/edge layers' radius.
+static BOOL CC26ClampLGLayers(UIView *v) {
+    CGSize s = v.bounds.size;
+    if (s.width < 1.0 || s.height < 1.0) return NO;
+    CGFloat maxR = floor(MIN(s.width, s.height) * 0.5);
+    BOOL changed = NO;
+    if (v.layer.cornerRadius > maxR + 0.01) { v.layer.cornerRadius = maxR; changed = YES; }
+    for (CALayer *l in v.layer.sublayers) {
+        CGSize ls = l.bounds.size;
+        if (ls.width < 1.0 || ls.height < 1.0) continue;
+        CGFloat lm = floor(MIN(ls.width, ls.height) * 0.5);
+        if (l.cornerRadius > lm + 0.01) { l.cornerRadius = lm; changed = YES; }
+    }
+    return changed;
+}
+static void (*CC26Orig_LGLayoutSubviews)(UIView *, SEL);
+static void CC26Hook_LGLayoutSubviews(UIView *self, SEL _cmd) {
+    CC26ClampLGLayers(self);
+    CC26Orig_LGLayoutSubviews(self, _cmd);
+    if (CC26ClampLGLayers(self)) CC26Orig_LGLayoutSubviews(self, _cmd);
+}
+static void CC26HookLGLayout(void) {
+    static BOOL done;
+    if (done) return;
+    Class c = objc_getClass("LGLiveBackdropView");
+    if (!c) return;
+    done = YES;
+    CC26HookMessage(c, @selector(layoutSubviews), (IMP)CC26Hook_LGLayoutSubviews, (IMP *)&CC26Orig_LGLayoutSubviews);
+}
+static void CC26DiagWrite(NSString *line);
+static void CC26HookLGShapeClass(Class c) {
+    static BOOL done;
+    if (done || !c) return;
+    while (class_getSuperclass(c) && [class_getSuperclass(c) instancesRespondToSelector:NSSelectorFromString(@"setLgShapeCornerRadius:")])
+        c = class_getSuperclass(c);
+    done = YES;
+    CC26HookMessage(c, NSSelectorFromString(@"setLgShapeCornerRadius:"), (IMP)CC26Hook_setLgShapeCornerRadius, (IMP *)&CC26Orig_setLgShapeCornerRadius);
+    if ([c instancesRespondToSelector:NSSelectorFromString(@"setLgShapeRect:")])
+        CC26HookMessage(c, NSSelectorFromString(@"setLgShapeRect:"), (IMP)CC26Hook_setLgShapeRect, (IMP *)&CC26Orig_setLgShapeRect);
+    CC26DiagWrite([NSString stringWithFormat:@"lgshape hooked %s", class_getName(c)]);
+}
+static void CC26FindLGShapeClass(void) {
+    CC26HookLGLayout();
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        SEL sel = NSSelectorFromString(@"setLgShapeCornerRadius:");
+        for (NSString *name in @[@"LGLiveBackdropView", @"LGGlassRec", @"LGBlurView", @"LGAdjustableBlurView", @"C18ModuleView", @"C18Tile"]) {
+            Class c = objc_getClass(name.UTF8String);
+            if (c && [c instancesRespondToSelector:sel]) { CC26HookLGShapeClass(c); break; }
+        }
+    });
+}
+static void CC26FixLGShape(id obj) {
+    if ([obj isKindOfClass:UIView.class] && strcmp(object_getClassName(obj), "LGLiveBackdropView") == 0 && CC26ClampLGLayers(obj))
+        [(UIView *)obj setNeedsLayout];
+    if (![obj respondsToSelector:NSSelectorFromString(@"lgShapeCornerRadius")] ||
+        ![obj respondsToSelector:NSSelectorFromString(@"setLgShapeCornerRadius:")]) return;
+    CC26HookLGShapeClass([obj class]);
+    CGFloat r = ((CGFloat (*)(id, SEL))objc_msgSend)(obj, NSSelectorFromString(@"lgShapeCornerRadius"));
+    CGFloat c = CC26LGClamp(obj, r);
+    CGRect rect = [obj respondsToSelector:NSSelectorFromString(@"lgShapeRect")] ?
+        ((CGRect (*)(id, SEL))objc_msgSend)(obj, NSSelectorFromString(@"lgShapeRect")) : CGRectZero;
+    static int logged;
+    if (logged < 60 || c < r - 0.01) {
+        logged++;
+        CC26DiagWrite([NSString stringWithFormat:@"lgshape %s rect=%@ b=%@ r=%.1f -> %.1f", object_getClassName(obj),
+                       NSStringFromCGRect(rect), NSStringFromCGRect(((CGRect (*)(id, SEL))objc_msgSend)(obj, @selector(bounds))), r, c]);
+    }
+    if (c < r - 0.01) {
+        ((void (*)(id, SEL, CGFloat))objc_msgSend)(obj, NSSelectorFromString(@"setLgShapeCornerRadius:"), c);
+        if ([obj respondsToSelector:@selector(setNeedsLayout)]) [obj setNeedsLayout];
+    }
+}
+
 static void CC26ApplyRadiusToModule(UIViewController *m) {
     if (!m || !m.view) return;
     if (CC26IsLandscape()) return;
@@ -1013,6 +1170,7 @@ static void CC26ApplyRadiusToModule(UIViewController *m) {
 
     NSString *mid = CC26Mid(m);
     if (!mid.length) return;
+    CC26FindLGShapeClass();
 
     if (CC26ModuleIsExpanded(m)) {
         if (objc_getAssociatedObject(m.view, kCC26LastRadiusKey)) CC26RestoreModuleRadius(m);
@@ -1088,6 +1246,8 @@ static void CC26ApplyRadiusToModule(UIViewController *m) {
                 CC26RememberLayerState(v, orig);
                 CC26SetRadius(v.layer, radius, animateRadius);
             }
+            CC26FixLGShape(v);
+            CC26FixLGShape(v.layer);
             if (v.subviews.count) [queue addObjectsFromArray:v.subviews];
         }
     });
@@ -2210,6 +2370,8 @@ static void CC26ForceExitEdit(UIViewController *ov) {
     }
 }
 
+static void CC26DiagDump(UIViewController *ov, NSString *why);   // TEMP diagnostic, defined near the end
+
 - (void)resizePan:(UIPanGestureRecognizer *)g {
     if (!CC26EditAllowed()) return;
     UIButton *btn = (UIButton *)g.view;
@@ -2307,6 +2469,7 @@ static void CC26ForceExitEdit(UIViewController *ov) {
                 CC26ApplyRadiusToModule(m);
                 CC26RefreshPresentation(m, ov);
             }
+            CC26DiagDump(ov, [@"resize " stringByAppendingString:mid]);
         });
     }
 }
@@ -3195,10 +3358,153 @@ static void CC26Hook_CALayer_addAnimation_forKey_(CALayer *self, SEL _cmd, CAAni
 
 
 
+static void CC26DiagWrite(NSString *line) {
+    os_log(OS_LOG_DEFAULT, "CC26DIAG %{public}@", line);
+    static NSString *path;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ path = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Caches/cc26diag.log"]; });
+    NSFileHandle *fh = [NSFileHandle fileHandleForWritingAtPath:path];
+    if (!fh) {
+        [NSFileManager.defaultManager createFileAtPath:path contents:nil attributes:nil];
+        fh = [NSFileHandle fileHandleForWritingAtPath:path];
+    }
+    [fh seekToEndOfFile];
+    [fh writeData:[[line stringByAppendingString:@"\n"] dataUsingEncoding:NSUTF8StringEncoding]];
+    [fh closeFile];
+}
+
+static void CC26DiagLayers(CALayer *l, int depth, NSString *mid, BOOL all) {
+    if (depth > 9) return;
+    for (CALayer *s in l.sublayers) {
+        CGFloat half = MIN(s.bounds.size.width, s.bounds.size.height) * 0.5;
+        BOOL big = half > 0.5 && s.cornerRadius > half + 0.5;
+        if (big || (all && (s.cornerRadius > 20.0 || s.mask))) {
+            CGRect f = [s convertRect:s.bounds toLayer:l];
+            CC26DiagWrite([NSString stringWithFormat:@"lay %@ d%d %s %@ r=%.1f curve=%@ mask=%d clip=%d big=%d hidden=%d",
+                           mid, depth, object_getClassName(s.delegate ?: s), NSStringFromCGRect(f),
+                           s.cornerRadius, s.cornerCurve, s.mask != nil, s.masksToBounds, big, s.hidden]);
+        }
+        CC26DiagLayers(s, depth + 1, mid, all);
+        if (all) {
+            for (id f in s.filters ?: @[]) {
+                NSMutableString *line = [NSMutableString stringWithFormat:@"filt %@ d%d %s f=%@", mid, depth, object_getClassName(s), f];
+                for (NSString *k in @[@"inputRadius", @"inputCornerRadius", @"inputSize", @"inputRect", @"inputShape", @"inputAmount", @"inputBounds", @"inputScale"]) {
+                    id val = nil; @try { val = [f valueForKey:k]; } @catch (__unused NSException *e) {}
+                    if (val) [line appendFormat:@" %@=%@", k, val];
+                }
+                CC26DiagWrite(line);
+            }
+            if ([s isKindOfClass:CAShapeLayer.class] && ((CAShapeLayer *)s).path) {
+                CC26DiagWrite([NSString stringWithFormat:@"shape %@ d%d bounds=%@ pathbox=%@ fill=%@ stroke=%@ usedAsMask=%d",
+                               mid, depth, NSStringFromCGRect(s.bounds),
+                               NSStringFromCGRect(CGPathGetBoundingBox(((CAShapeLayer *)s).path)),
+                               ((CAShapeLayer *)s).fillColor, ((CAShapeLayer *)s).strokeColor, s.superlayer == nil]);
+            }
+            if (!CATransform3DIsIdentity(s.transform))
+                CC26DiagWrite([NSString stringWithFormat:@"xform %@ d%d %s a=%.2f d=%.2f b=%.2f", mid, depth,
+                               object_getClassName(s.delegate ?: (id)s), s.transform.m11, s.transform.m22, s.transform.m12]);
+            if (s.mask) CC26DiagWrite([NSString stringWithFormat:@"maskof %@ d%d %s mask=%s maskbox=%@", mid, depth,
+                               object_getClassName(s.delegate ?: (id)s), object_getClassName(s.mask),
+                               [s.mask isKindOfClass:CAShapeLayer.class] && ((CAShapeLayer *)s.mask).path ?
+                               NSStringFromCGRect(CGPathGetBoundingBox(((CAShapeLayer *)s.mask).path)) : NSStringFromCGRect(s.mask.frame)]);
+        }
+    }
+}
+
+static void CC26DiagViews(UIView *v, int depth, NSString *mid, UIView *root) {
+    if (depth > 6) return;
+    for (UIView *s in v.subviews) {
+        CC26DiagWrite([NSString stringWithFormat:@"view %@ d%d %s %@ hidden=%d alpha=%.2f",
+                       mid, depth, object_getClassName(s), NSStringFromCGRect([s convertRect:s.bounds toView:root]),
+                       s.hidden, s.alpha]);
+        CC26DiagViews(s, depth + 1, mid, root);
+    }
+}
+
+static void CC26DiagDump(UIViewController *ov, NSString *why) {
+    UIViewController *col = ModuleCollection(ov);
+    CATransform3D t = col.view.layer.sublayerTransform;
+    CC26DiagWrite([NSString stringWithFormat:@"== %@ %@ page=%ld m42=%.1f pages=%lu edit=%d",
+                   why, NSDate.date, (long)gCurrentPage, t.m42, (unsigned long)gCC26ModulePages, gEditModeActive]);
+    for (UIViewController *m in ModuleControllers(ov)) {
+        NSString *mid = CC26Mid(m);
+        if (!mid.length) continue;
+        CGRect raw = [m.view convertRect:m.view.bounds toView:ov.view];
+        CGRect vis = CC26VisibleFrame(m, ov);
+        NSArray *nat = CC26NativeSize(mid);
+        NSUInteger ew = 0, eh = 0;
+        CC26EffectiveSize(mid, &ew, &eh);
+        CC26DiagWrite([NSString stringWithFormat:@"mod %@ %s raw=%@ vis=%@ native=%@ edit=%@ base=%@ eff=%lux%lu r=%.1f resized1x1=%d",
+                       mid, object_getClassName(m), NSStringFromCGRect(raw), NSStringFromCGRect(vis),
+                       [nat componentsJoinedByString:@"x"], [gEditSizes[mid] componentsJoinedByString:@"x"],
+                       [gEditBaseSizes[mid] componentsJoinedByString:@"x"], (unsigned long)ew, (unsigned long)eh,
+                       m.view.layer.cornerRadius, CC26WasResizedFromOneByOne(mid)]);
+        NSString *lower = mid.lowercaseString;
+        BOOL focus = [lower containsString:@"nowplaying"] || [lower containsString:@"weather"] ||
+                     [lower containsString:@"bettercc"] || [lower containsString:@"media"];
+        CC26DiagLayers(m.view.layer, 0, mid, focus);
+        if (focus) {
+            int lvl = 0;
+            for (UIView *sv = m.view; sv && lvl < 7; sv = sv.superview, lvl++) {
+                CALayer *L = sv.layer;
+                CGRect mb = CGRectNull;
+                if ([L.mask isKindOfClass:CAShapeLayer.class] && ((CAShapeLayer *)L.mask).path) mb = CGPathGetBoundingBox(((CAShapeLayer *)L.mask).path);
+                CC26DiagWrite([NSString stringWithFormat:@"up %@ u%d %s b=%@ r=%.1f curve=%@ clip=%d mask=%s maskframe=%@ maskpath=%@ sublayers=%lu xf=%.2f/%.2f/%.2f",
+                               mid, lvl, object_getClassName(sv), NSStringFromCGRect(sv.bounds), L.cornerRadius, L.cornerCurve,
+                               L.masksToBounds, L.mask ? object_getClassName(L.mask) : "-", NSStringFromCGRect(L.mask.frame),
+                               NSStringFromCGRect(mb), (unsigned long)L.sublayers.count, L.transform.m11, L.transform.m12, L.transform.m22]);
+                if (sv.maskView) CC26DiagWrite([NSString stringWithFormat:@"up %@ u%d maskView=%s %@", mid, lvl, object_getClassName(sv.maskView), NSStringFromCGRect(sv.maskView.frame)]);
+                if (lvl > 0) for (CALayer *sib in L.sublayers) {
+                    if (sib == sv.subviews.firstObject.layer) continue;
+                    if ([sib isKindOfClass:CAShapeLayer.class] || sib.mask || sib.cornerRadius > 30)
+                        CC26DiagWrite([NSString stringWithFormat:@"upsib %@ u%d %s f=%@ r=%.1f mask=%s path=%@", mid, lvl,
+                                       object_getClassName(sib.delegate ?: (id)sib), NSStringFromCGRect(sib.frame), sib.cornerRadius,
+                                       sib.mask ? object_getClassName(sib.mask) : "-",
+                                       [sib isKindOfClass:CAShapeLayer.class] && ((CAShapeLayer *)sib).path ? NSStringFromCGRect(CGPathGetBoundingBox(((CAShapeLayer *)sib).path)) : @"-"]);
+                }
+            }
+        }
+        if (focus) {
+            NSMutableArray<UIView *> *q = [NSMutableArray arrayWithObject:m.view];
+            while (q.count) { UIView *v = q.lastObject; [q removeLastObject]; CC26FixLGShape(v); CC26FixLGShape(v.layer); [q addObjectsFromArray:v.subviews];
+                if (strcmp(object_getClassName(v), "LGLiveBackdropView") == 0) {
+                    NSMutableString *line = [NSMutableString stringWithFormat:@"lgiv %@ b=%@ r=%.1f", mid, NSStringFromCGRect(v.bounds), v.layer.cornerRadius];
+                    for (Class c = v.class; c && c != UIView.class; c = class_getSuperclass(c)) {
+                        unsigned int n = 0; Ivar *iv = class_copyIvarList(c, &n);
+                        for (unsigned int i = 0; i < n; i++) {
+                            const char *t = ivar_getTypeEncoding(iv[i]); const char *nm = ivar_getName(iv[i]);
+                            ptrdiff_t off = ivar_getOffset(iv[i]);
+                            uint8_t *base = (uint8_t *)(__bridge void *)v;
+                            if (!t) continue;
+                            if (t[0] == 'd') [line appendFormat:@" %s=%.2f", nm, *(double *)(base + off)];
+                            else if (t[0] == 'q' || t[0] == 'Q' || t[0] == 'l') [line appendFormat:@" %s=%ld", nm, *(long *)(base + off)];
+                            else if (t[0] == 'B' || t[0] == 'c') [line appendFormat:@" %s=%d", nm, *(char *)(base + off)];
+                            else if (strncmp(t, "{CGRect", 7) == 0) [line appendFormat:@" %s=%@", nm, NSStringFromCGRect(*(CGRect *)(base + off))];
+                            else if (strncmp(t, "{CGSize", 7) == 0) [line appendFormat:@" %s=%@", nm, NSStringFromCGSize(*(CGSize *)(base + off))];
+                            else if (t[0] == '@') { id o = object_getIvar(v, iv[i]); [line appendFormat:@" %s=%s", nm, o ? object_getClassName(o) : "nil"]; }
+                        }
+                        free(iv);
+                    }
+                    CC26DiagWrite(line);
+                }
+            }
+        }
+        if ([lower containsString:@"weather"] || [lower containsString:@"bettercc"]) CC26DiagViews(m.view, 0, mid, m.view);
+    }
+}
+
 static void (*CC26Orig_UIViewController_viewDidAppear_)(UIViewController *, SEL, BOOL);
 static void CC26Hook_UIViewController_viewDidAppear_(UIViewController *self, SEL _cmd, BOOL animated) {
     CC26Orig_UIViewController_viewDidAppear_(self, _cmd, animated);
     if (!CC26IsControlCenterClass(self)) return;
+    if ([NSStringFromClass(self.class) containsString:@"ControlCenterOverlayViewController"]) {
+        // TEMP diagnostic: dumps module frames and media/weather layers a few times while open.
+        UIViewController *dov = (UIViewController *)self;
+        for (int i = 1; i <= 4; i++) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(i * 3.0 * NSEC_PER_SEC)),
+                           dispatch_get_main_queue(), ^{ if (dov.view.window) CC26DiagDump(dov, @"open"); });
+        }
+    }
     if (!CC26EditAllowed()) return;
     if ([NSStringFromClass(self.class) containsString:@"ControlCenterOverlayViewController"]) {
         CC26RefreshGridConstants();
