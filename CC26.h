@@ -81,6 +81,12 @@ CGFloat CC26SpringVelocity(CGFloat velocity);    // bounce off -> 0.0
 CGFloat CC26SpringCriticalDamping(CGFloat stiffness, CGFloat bouncyDamping); // for CASpringAnimation
 
 CGFloat calculatedRadius(CGRect visibleRect, CGFloat radius);
+// A module at least 2x2 cells (2x2, 3x2, 4x2...) gets the iOS 26 "semi square" corner, not a
+// capsule: both sides 130-200 pt tall, at most four cells wide.
+static inline BOOL CC26SemiSquareSize(CGSize sz) {
+    CGFloat m = MIN(sz.width, sz.height), M = MAX(sz.width, sz.height);
+    return m >= 130.0 && m <= 200.0 && M <= 360.0;
+}
 void LoadPrefs(void);
 void Haptic(void);
 CGFloat PageSpan(void);

@@ -64,7 +64,7 @@ CGFloat calculatedRadius(CGRect visibleRect, CGFloat radius) {
     }
     {
         CGFloat m = MIN(width, height);
-        if (m >= 130.0 && m <= 200.0 && fabs(width - height) < 14.0) return floor(m * 0.19);
+        if (CC26SemiSquareSize(CGSizeMake(width, height))) return floor(m * 0.19);
     }
     return 25;
 }

@@ -25,7 +25,7 @@ BOOL gPagerScrubbing = NO;
 static BOOL CC26LayerInSquareModule(CALayer *layer, CGFloat *outRadius) {
     CGSize sz = layer.bounds.size;
     CGFloat m = MIN(sz.width, sz.height);
-    if (m < 130.0 || m > 200.0 || fabs(sz.width - sz.height) >= 14.0) return NO;
+    if (!CC26SemiSquareSize(sz)) return NO;
     id d = layer.delegate;
     if (![d isKindOfClass:UIView.class]) d = layer.superlayer.delegate;
     UIView *v = [d isKindOfClass:UIView.class] ? (UIView *)d : nil;
@@ -70,7 +70,7 @@ static BOOL CC26LayerRadiusByAncestry(CALayer *layer, CGFloat *outRadius) {
             [NSStringFromClass([d class]) isEqualToString:@"CCUIContentModuleContainerView"]) {
             CGSize sz = ((UIView *)d).bounds.size;
             CGFloat m = MIN(sz.width, sz.height);
-            if (m < 130.0 || m > 200.0 || fabs(sz.width - sz.height) >= 14.0) return NO;
+            if (!CC26SemiSquareSize(sz)) return NO;
             if (outRadius) *outRadius = floor(m * 0.19);
             return YES;
         }
@@ -99,7 +99,8 @@ static void (*CC26Orig_CALayer_setBounds_)(CALayer *, SEL, CGRect);
 static void CC26Hook_CALayer_setBounds_(CALayer *self, SEL _cmd, CGRect bounds) {
     CC26Orig_CALayer_setBounds_(self, _cmd, bounds);
     CGFloat m = MIN(bounds.size.width, bounds.size.height);
-    if (!gEnabled || m < 130.0 || m > 200.0 || fabs(bounds.size.width - bounds.size.height) >= 14.0) return;
+    (void)m;
+    if (!gEnabled || !CC26SemiSquareSize(bounds.size)) return;
     CGFloat squared = 0.0;
     if (self.cornerRadius > 12.0 && CC26LayerInSquareModule(self, &squared)) self.cornerRadius = squared;
 }
@@ -164,7 +165,7 @@ void CC26SquareCornersForContainer(UIView *v) {
     if (!v || gCCAModuleExpanded) return;
     CGSize sz = v.bounds.size;
     CGFloat m = MIN(sz.width, sz.height);
-    if (m < 130.0 || m > 200.0 || fabs(sz.width - sz.height) >= 14.0) return;
+    if (!CC26SemiSquareSize(sz)) return;
     CGFloat r = floor(m * 0.19);
     CC26SquareCornersWalk(v, sz, r, 0);
     CC26SquareLayerTree(v.layer, sz, r, 0);
@@ -299,7 +300,9 @@ static void CC26Hook_CCUIModuleCollectionView_layoutSubviews(CCUIModuleCollectio
     static CFTimeInterval sCC26LastSweepTime;
     CGRect bounds = self.bounds;
     CFTimeInterval now = CACurrentMediaTime();
-    BOOL dueForSweep = !CGRectEqualToRect(bounds, sCC26LastSweepBounds) || (now - sCC26LastSweepTime) > (1.0 / 30.0);
+    // Edit mode relayouts on every drag step; there the full sweep is capped at ~10/s.
+    CFTimeInterval sweepGap = gEditModeActive ? (1.0 / 10.0) : (1.0 / 30.0);
+    BOOL dueForSweep = !CGRectEqualToRect(bounds, sCC26LastSweepBounds) || (now - sCC26LastSweepTime) > sweepGap;
     if (dueForSweep) {
         sCC26LastSweepBounds = bounds;
         sCC26LastSweepTime = now;
