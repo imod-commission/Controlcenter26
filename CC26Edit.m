@@ -3,6 +3,7 @@
 #import <objc/runtime.h>
 #import <objc/message.h>
 #import <math.h>
+#import <os/log.h>
 
 #import <substrate.h>
 @class CALayer;
@@ -119,6 +120,8 @@ static void CC26StripChrome(UIViewController *m);
 static void CC26RestoreModuleRadius(UIViewController *m);
 static void CC26InstallGestures(UIViewController *ov);
 static BOOL CC26EditAllowed(void);
+static BOOL gCC26PendingStockCopy;
+static BOOL CC26ApplyStockLayout(UIViewController *ov);
 static BOOL CC26IsLandscape(void);
 static void CC26TearDownModule(UIViewController *m);
 static void CC26TearDownAllModules(UIViewController *ov);
@@ -2940,6 +2943,13 @@ static void CC26Hook_UIViewController_viewDidAppear_(UIViewController *self, SEL
     if ([NSStringFromClass(self.class) containsString:@"ControlCenterOverlayViewController"]) {
         CC26RefreshGridConstants();
         CC26InstallGestures((UIViewController *)self);
+        if (gCC26PendingStockCopy) {
+            UIViewController *ov = (UIViewController *)self;
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.15 * NSEC_PER_SEC)),
+                           dispatch_get_main_queue(), ^{
+                if (gCC26PendingStockCopy && CC26ApplyStockLayout(ov)) gCC26PendingStockCopy = NO;
+            });
+        }
     }
 }
 
@@ -3095,10 +3105,123 @@ static void CC26EditReload(__unused CFNotificationCenterRef c,
     }
 }
 
+// "Copy Stock Layout" from the prefs: take every module's stock iOS size and place
+// the modules in Control Center's own order, first fit, as iOS does.
+static BOOL gCC26PendingStockCopy;
+
+static BOOL CC26ApplyStockLayout(UIViewController *ov) {
+    UIViewController *col = ov ? ModuleCollection(ov) : nil;
+    NSArray<UIViewController *> *mods = ov ? ModuleControllers(ov) : nil;
+    if (!col || !mods.count) return NO;
+    if (gEditModeActive) [[CC26EditProxy shared] exitEditOn:ov];
+
+    CC26RefreshGridConstants();
+    CC26EnsureStore();
+    [gEditOrigins removeAllObjects];
+    [gEditSizes removeAllObjects];
+    gCC26PendingResizeID = nil;
+
+    UIInterfaceOrientation orient = ov.view.window.windowScene.interfaceOrientation;
+    if (orient == UIInterfaceOrientationUnknown) orient = UIInterfaceOrientationPortrait;
+
+    NSMutableDictionary<NSString *, UIViewController *> *byID = [NSMutableDictionary dictionary];
+    NSMutableArray<NSString *> *ids = [NSMutableArray array];
+    for (UIViewController *m in mods) {
+        NSString *mid = CC26Mid(m);
+        if (mid.length) byID[mid] = m;
+    }
+    for (NSString *mid in CC26ProviderOrderedIdentifiers()) {
+        if (byID[mid] && ![ids containsObject:mid]) [ids addObject:mid];
+    }
+    for (UIViewController *m in mods) {
+        NSString *mid = CC26Mid(m);
+        if (mid.length && ![ids containsObject:mid]) [ids addObject:mid];
+    }
+
+    NSMutableArray<NSValue *> *placed = [NSMutableArray array];
+    for (NSString *mid in ids) {
+        UIViewController *m = byID[mid];
+        CC26EnsureBaseSize(m, ov);
+
+        id module = nil, ctx = nil;
+        @try { module = [m valueForKey:@"module"]; } @catch (__unused NSException *e) {}
+        @try { ctx = [module valueForKey:@"contentModuleContext"]; } @catch (__unused NSException *e) {}
+        CCUILayoutSize s = {0, 0};
+        if (ctx && CC26Orig_CCUIModuleCollectionViewController_moduleLayoutSizeForContentModuleContext_forOrientation_) {
+            s = CC26Orig_CCUIModuleCollectionViewController_moduleLayoutSizeForContentModuleContext_forOrientation_(
+                    (CCUIModuleCollectionViewController *)col,
+                    @selector(moduleLayoutSizeForContentModuleContext:forOrientation:), ctx, (NSInteger)orient);
+        }
+        NSUInteger w = s.width, h = s.height;
+        if (w == 0 || h == 0) CC26EffectiveSize(mid, &w, &h);
+        w = MAX((NSUInteger)1, MIN(w, kCC26Cols));
+        h = MAX((NSUInteger)1, MIN(h, kCC26Rows));
+
+        NSUInteger bw = 1, bh = 1;
+        NSArray<NSNumber *> *base = gEditBaseSizes[mid];
+        if (base.count >= 2) { bw = base[0].unsignedIntegerValue; bh = base[1].unsignedIntegerValue; }
+        if (w != bw || h != bh) gEditSizes[mid] = @[@(w), @(h)];
+
+        BOOL found = NO;
+        for (NSUInteger page = 0; page < 8 && !found; page++) {
+            for (NSUInteger r = 0; r + h <= kCC26Rows && !found; r++) {
+                for (NSUInteger c = 0; c + w <= kCC26Cols; c++) {
+                    CC26Rect t = {c, page * kCC26Rows + r, w, h};
+                    BOOL ok = YES;
+                    for (NSValue *v in placed) {
+                        CC26Rect o = {};
+                        [v getValue:&o];
+                        if (CC26RectsOverlap(t, o)) { ok = NO; break; }
+                    }
+                    if (!ok) continue;
+                    [placed addObject:[NSValue value:&t withObjCType:@encode(CC26Rect)]];
+                    CC26SetOrigin(mid, @[@(c), @(t.r)]);
+                    found = YES;
+                    break;
+                }
+            }
+        }
+    }
+    CC26SaveStore();
+
+    for (NSString *mid in ids) {
+        UIViewController *m = byID[mid];
+        id module = nil, ctx = nil;
+        @try { module = [m valueForKey:@"module"]; } @catch (__unused NSException *e) {}
+        @try { ctx = [module valueForKey:@"contentModuleContext"]; } @catch (__unused NSException *e) {}
+        if ([ctx respondsToSelector:NSSelectorFromString(@"requestLayoutSizeUpdate")]) {
+            ((void (*)(id, SEL))objc_msgSend)(ctx, NSSelectorFromString(@"requestLayoutSizeUpdate"));
+        }
+    }
+    [[CC26EditProxy shared] relayout:ov];
+    for (UIViewController *m in ModuleControllers(ov)) {
+        CC26ApplyRadiusToModule(m);
+        CC26RefreshPresentation(m, ov);
+    }
+    os_log(OS_LOG_DEFAULT, "CC26 copied stock layout for %lu modules", (unsigned long)ids.count);
+    return YES;
+}
+
+static void CC26CopyStockLayoutNote(__unused CFNotificationCenterRef c,
+                                    __unused void *o, __unused CFStringRef n,
+                                    __unused const void *obj,
+                                    __unused CFDictionaryRef u) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        UIViewController *ov = OverlayIn(UIApplication.sharedApplication.keyWindow.rootViewController);
+        // Control Center is usually closed while Settings is open: finish when it next appears.
+        gCC26PendingStockCopy = !(ov && ov.view.window && CC26EditAllowed() && CC26ApplyStockLayout(ov));
+    });
+}
+
 __attribute__((constructor)) static void CC26Ctor_CC26Edit(void) {
     @autoreleasepool {
         CC26InitCachedClasses();
         CC26InstallHooks_CC26Edit__ungrouped();
+        CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(),
+                                        NULL, CC26CopyStockLayoutNote,
+                                        CFSTR("com.controlcenter26/CopyStockLayout"),
+                                        NULL,
+                                        CFNotificationSuspensionBehaviorDeliverImmediately);
         CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(),
                                         NULL, CC26EditReload,
                                         (__bridge CFStringRef)kReloadNotification,

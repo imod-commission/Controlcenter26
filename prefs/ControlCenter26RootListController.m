@@ -44,6 +44,22 @@ static NSString *CC26PrefsString(NSString *english) {
     return _specifiers;
 }
 
+- (void)copyStockLayout {
+    UIAlertController *a = [UIAlertController
+        alertControllerWithTitle:CC26PrefsString(@"Copy Stock Layout")
+                         message:CC26PrefsString(@"Replace your layout with the stock Control Center layout?")
+                  preferredStyle:UIAlertControllerStyleAlert];
+    [a addAction:[UIAlertAction actionWithTitle:CC26PrefsString(@"Cancel")
+                                          style:UIAlertActionStyleCancel handler:nil]];
+    [a addAction:[UIAlertAction actionWithTitle:CC26PrefsString(@"Copy")
+                                          style:UIAlertActionStyleDestructive
+                                        handler:^(__unused UIAlertAction *x) {
+        CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
+                                             CFSTR("com.controlcenter26/CopyStockLayout"), NULL, NULL, true);
+    }]];
+    [self presentViewController:a animated:YES completion:nil];
+}
+
 - (void)respring {
     pid_t pid;
     const char *args[] = { "killall", "-9", "SpringBoard", NULL };
