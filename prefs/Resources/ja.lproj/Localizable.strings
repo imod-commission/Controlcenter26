@@ -20,3 +20,10 @@
 "Replace your layout with the stock Control Center layout?" = "現在のレイアウトをコントロールセンターの標準レイアウトに置き換えますか？";
 "Cancel" = "キャンセル";
 "Copy" = "コピー";
+"Module Sizes" = "モジュールのサイズ";
+"Modules" = "モジュール";
+"Stock" = "標準";
+"Set each module's size. Its place in the grid is still set by dragging it in Control Center." = "モジュールのサイズを設定します。並び位置は、コントロールセンターでドラッグして決めます。";
+"Choose a size for each module. Stock keeps iOS's size. Respring to apply the change." = "モジュールごとにサイズを選びます。標準はiOSのサイズのままです。変更の反映にはリスプリングしてください。";
+"Open Control Center once so its modules are listed here, then come back." = "コントロールセンターを一度開くと、モジュールがここに表示されます。その後戻ってください。";
+

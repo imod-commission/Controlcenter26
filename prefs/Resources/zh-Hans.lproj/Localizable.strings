@@ -20,3 +20,10 @@
 "Replace your layout with the stock Control Center layout?" = "要用控制中心的标准布局替换当前布局吗？";
 "Cancel" = "取消";
 "Copy" = "复制";
+"Module Sizes" = "模块尺寸";
+"Modules" = "模块";
+"Stock" = "默认";
+"Set each module's size. Its place in the grid is still set by dragging it in Control Center." = "设置每个模块的尺寸。它在网格中的位置仍需在控制中心中拖动决定。";
+"Choose a size for each module. Stock keeps iOS's size. Respring to apply the change." = "为每个模块选择尺寸。默认保持 iOS 的尺寸。需重新喷洒以应用更改。";
+"Open Control Center once so its modules are listed here, then come back." = "先打开一次控制中心，让其模块显示在这里，然后再返回。";
+

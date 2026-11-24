@@ -3,7 +3,8 @@ TARGET = iphone:clang:latest:15.0
 
 include $(THEOS)/makefiles/common.mk
 
-BUNDLE_NAME = CC26WiFiModule CC26BluetoothModule CC26AirplaneModule CC26CellularModule CC26AirDropModule CC26HotspotModule
+BUNDLE_NAME = CC26WiFiModule CC26BluetoothModule CC26AirplaneModule CC26CellularModule CC26AirDropModule CC26HotspotModule \
+	CC26Page2Module CC26Page3Module CC26Page4Module
 
 CC26WiFiModule_FILES = Module.m
 CC26WiFiModule_FRAMEWORKS = UIKit
@@ -40,5 +41,23 @@ CC26HotspotModule_FRAMEWORKS = UIKit
 CC26HotspotModule_INSTALL_PATH = /Library/ControlCenter/Bundles
 CC26HotspotModule_RESOURCE_DIRS = Resources/Hotspot
 CC26HotspotModule_CFLAGS = -fobjc-arc -DCC26_KIND=5 -DCC26_MODULE_CLASS=CC26HotspotModule -DCC26_VC_CLASS=CC26HotspotViewController
+
+CC26Page2Module_FILES = PageBreak.m
+CC26Page2Module_FRAMEWORKS = UIKit
+CC26Page2Module_INSTALL_PATH = /Library/ControlCenter/Bundles
+CC26Page2Module_RESOURCE_DIRS = Resources/Page2
+CC26Page2Module_CFLAGS = -fobjc-arc -DCC26_MODULE_CLASS=CC26Page2Module -DCC26_VC_CLASS=CC26Page2ViewController
+
+CC26Page3Module_FILES = PageBreak.m
+CC26Page3Module_FRAMEWORKS = UIKit
+CC26Page3Module_INSTALL_PATH = /Library/ControlCenter/Bundles
+CC26Page3Module_RESOURCE_DIRS = Resources/Page3
+CC26Page3Module_CFLAGS = -fobjc-arc -DCC26_MODULE_CLASS=CC26Page3Module -DCC26_VC_CLASS=CC26Page3ViewController
+
+CC26Page4Module_FILES = PageBreak.m
+CC26Page4Module_FRAMEWORKS = UIKit
+CC26Page4Module_INSTALL_PATH = /Library/ControlCenter/Bundles
+CC26Page4Module_RESOURCE_DIRS = Resources/Page4
+CC26Page4Module_CFLAGS = -fobjc-arc -DCC26_MODULE_CLASS=CC26Page4Module -DCC26_VC_CLASS=CC26Page4ViewController
 
 include $(THEOS_MAKE_PATH)/bundle.mk

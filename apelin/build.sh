@@ -58,8 +58,16 @@ build "$LIB/MobileSubstrate/DynamicLibraries/ControlCenter26.dylib" \
      -install_name /Library/MobileSubstrate/DynamicLibraries/ControlCenter26.dylib" "" \
     tweak.m CC26.m CC26Anim.m CC26Indicator.m CC26Media.m CC26Coordinator.m CC26Design.m \
     CC26Edit.m CC26LIQ.m CC26Connectivity.m CC26ConnectivityDetail.m CC26SliderStretch.m \
-    CC26Localization.m
+    CC26Localization.m CC26Sizes.m
 cp ControlCenter26.plist "$LIB/MobileSubstrate/DynamicLibraries/ControlCenter26.plist"
+
+# Settings ▸ Control Center: page headers in the included list (com.apple.Preferences only).
+build "$LIB/MobileSubstrate/DynamicLibraries/ControlCenter26Settings.dylib" \
+    "-dynamiclib -Lapelin/support/lib/$APELIN_BOOTSTRAP -lsubstrate $RPATH \
+     -framework Foundation -framework UIKit \
+     -install_name /Library/MobileSubstrate/DynamicLibraries/ControlCenter26Settings.dylib" "" \
+    CC26Settings.m
+cp ControlCenter26Settings.plist "$LIB/MobileSubstrate/DynamicLibraries/ControlCenter26Settings.plist"
 
 # Tweak resources: private symbols and the tweak's own strings.
 mkdir -p "$LIB/Application Support/ControlCenter26"
@@ -72,7 +80,7 @@ PB="$LIB/PreferenceBundles/ControlCenter26Prefs.bundle"
 mkdir -p "$PB" "$LIB/PreferenceLoader/Preferences"
 build "$PB/ControlCenter26Prefs" \
     "-bundle -Fapelin/support/stubs -framework Preferences -framework Foundation -framework UIKit" \
-    "-Iprefs" prefs/ControlCenter26RootListController.m
+    "-Iprefs" prefs/ControlCenter26RootListController.m prefs/ControlCenter26SizesController.m
 for f in prefs/Resources/*; do
     case "$(basename "$f")" in H|ControlCenter26Prefs.plist) ;; *) cp -R "$f" "$PB/" ;; esac
 done
@@ -90,6 +98,16 @@ for pair in "0 WiFi WiFi" "1 Bluetooth Bluetooth" "2 Airplane Airplane" "3 Cellu
         modulebundles/Module.m
     cp -R "modulebundles/Resources/$res/." "$MB/"
     rm -f -- "${MB:?}/H"
+done
+
+# Page dividers: "Page 2" to "Page 4", dragged in Settings ▸ Control Center to start a new page.
+for n in 2 3 4; do
+    MB="$LIB/ControlCenter/Bundles/CC26Page${n}Module.bundle"
+    mkdir -p "$MB"
+    build "$MB/CC26Page${n}Module" "-bundle -framework Foundation -framework UIKit" \
+        "-DCC26_MODULE_CLASS=CC26Page${n}Module -DCC26_VC_CLASS=CC26Page${n}ViewController" \
+        modulebundles/PageBreak.m
+    cp -R "modulebundles/Resources/Page${n}/." "$MB/"
 done
 
 # 4. Control file from the repository's, with this target's architecture.

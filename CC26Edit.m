@@ -45,6 +45,9 @@ BOOL gEditModeActive  = NO;
 // Set to 1 to bring edit mode back.
 #define CC26_EDIT_MODE_ENABLED 0
 
+// Settings ▸ Module Sizes is off for now: modules keep their stock size. Set to 1 to bring it back.
+#define CC26_SETTINGS_SIZES_ENABLED 0
+
 static NSMutableDictionary<NSString *, NSArray<NSNumber *> *> *gEditOrigins;
 static NSMutableDictionary<NSString *, NSArray<NSNumber *> *> *gEditSizes;
 static NSMutableDictionary<NSString *, NSArray<NSNumber *> *> *gEditBaseSizes;
@@ -3254,21 +3257,185 @@ static NSArray<NSNumber *> *CC26StockBreaksForPass(CCUIModuleCollectionViewContr
     return sBreaks;
 }
 
+static CCUILayoutRect CC26Hook_CCUIModuleCollectionViewController_layoutView_layoutRectForSubview_(CCUIModuleCollectionViewController *self, SEL _cmd, id layoutView, UIView * subview);
+
+// Page dividers: the "Page 2", "Page 3" and "Page 4" modules (modulebundles/PageBreak.m), which
+// the user drags in Settings ▸ Control Center like any other control. Every module after a
+// divider in that list starts on a new page. The divider itself is never shown.
+static BOOL CC26IsPageDivider(NSString *mid) {
+    return [mid hasPrefix:@"com.controlcenter26.module.page"];
+}
+
+static BOOL CC26FirstFreeCell(NSArray<NSValue *> *occupied, NSUInteger w, NSUInteger h,
+                              NSUInteger cols, NSUInteger *outC, NSUInteger *outR) {
+    if (!w || !h || w > cols) return NO;
+    for (NSUInteger r = 0; r < 512; r++) {
+        for (NSUInteger c = 0; c + w <= cols; c++) {
+            CC26Rect t = {c, r, w, h};
+            BOOL ok = YES;
+            for (NSValue *v in occupied) {
+                CC26Rect o = {};
+                [v getValue:&o];
+                if (CC26RectsOverlap(t, o)) { ok = NO; break; }
+            }
+            if (ok) { *outC = c; *outR = r; return YES; }
+        }
+    }
+    return NO;
+}
+
+// One layout pass's plan when the list has a page divider: subview → @[col, page, row], with
+// dividers mapped to @[] (hidden). nil when there is no divider (the stock layout is cut into
+// pages as before). The modules before the first divider keep their stock places; each later
+// group is packed in list order, first free cell, as stock packs the first. A group taller than
+// a page goes on to the next page, cut so no module is split.
+static NSDictionary<NSValue *, NSArray<NSNumber *> *> *CC26DividerPlanForPass(CCUIModuleCollectionViewController *col, id layoutView) {
+    static NSDictionary<NSValue *, NSArray<NSNumber *> *> *sPlan = nil;
+    static BOOL sValid = NO;
+    if (sValid) return sPlan;
+    sPlan = nil;
+    sValid = YES;
+    dispatch_async(dispatch_get_main_queue(), ^{ sValid = NO; });
+    if (!gPagingEnabled || ![layoutView isKindOfClass:UIView.class]) return nil;
+
+    NSUInteger cols = kCC26Cols ? kCC26Cols : 4;
+    NSMutableDictionary<NSString *, NSValue *> *viewByID = [NSMutableDictionary dictionary];
+    NSMutableDictionary<NSString *, NSValue *> *rectByID = [NSMutableDictionary dictionary];
+    BOOL hasDivider = NO;
+    for (UIView *v in [(UIView *)layoutView subviews]) {
+        NSString *mid = CC26MidForSubview(col, v);
+        if (!mid.length) continue;
+        CCUILayoutRect lr = CC26Orig_CCUIModuleCollectionViewController_layoutView_layoutRectForSubview_(
+            col, @selector(layoutView:layoutRectForSubview:), layoutView, v);
+        if (!lr.size.width || !lr.size.height) continue;
+        CC26Rect cr = {lr.origin.x, lr.origin.y, MIN(lr.size.width, cols), lr.size.height};
+        viewByID[mid] = [NSValue valueWithNonretainedObject:v];
+        rectByID[mid] = [NSValue value:&cr withObjCType:@encode(CC26Rect)];
+        if (CC26IsPageDivider(mid)) hasDivider = YES;
+    }
+    {
+        static NSString *sLastDiag = nil;
+        NSArray<NSString *> *ord = CC26ProviderOrderedIdentifiers();
+        NSMutableArray *divs = [NSMutableArray array];
+        for (NSString *m in ord) if (CC26IsPageDivider(m)) [divs addObject:m];
+        NSDictionary *containers = nil;
+        @try { containers = [(id)col valueForKey:@"moduleContainerViewByIdentifier"]; } @catch (__unused NSException *e) {}
+        NSMutableArray *cdivs = [NSMutableArray array];
+        for (NSString *m in containers) if (CC26IsPageDivider(m)) [cdivs addObject:m];
+        NSString *diag = [NSString stringWithFormat:@"pages: lv=%s sub0=%s subviews=%lu mids=%lu hasDivider=%d order=%lu orderDivs=%@ containers=%lu containerDivs=%@",
+                          object_getClassName(layoutView),
+                          [(UIView *)layoutView subviews].count ? object_getClassName([(UIView *)layoutView subviews][0]) : "-",
+                          (unsigned long)[(UIView *)layoutView subviews].count, (unsigned long)rectByID.count, hasDivider,
+                          (unsigned long)ord.count, divs, (unsigned long)containers.count, cdivs];
+        static CFAbsoluteTime sLastAt = 0;
+        if (![diag isEqualToString:sLastDiag] || CFAbsoluteTimeGetCurrent() - sLastAt > 3.0) {
+            sLastAt = CFAbsoluteTimeGetCurrent();
+            sLastDiag = diag;
+            static os_log_t sLog; if (!sLog) sLog = os_log_create("com.controlcenter26", "pages");
+            os_log(sLog, "CC26DIAG %{public}@", diag);
+        }
+    }
+    if (!hasDivider) return nil;
+
+    // Groups in Control Center's order: modules not in the user's list (the fixed ones) first.
+    NSArray<NSString *> *order = CC26ProviderOrderedIdentifiers() ?: @[];
+    NSMutableArray<NSMutableArray<NSString *> *> *groups = [NSMutableArray arrayWithObject:[NSMutableArray array]];
+    for (NSString *mid in rectByID) {
+        if (![order containsObject:mid] && !CC26IsPageDivider(mid)) [groups[0] addObject:mid];
+    }
+    for (NSString *mid in order) {
+        if (!rectByID[mid]) continue;
+        if (CC26IsPageDivider(mid)) { if (groups.lastObject.count) [groups addObject:[NSMutableArray array]]; continue; }
+        [groups.lastObject addObject:mid];
+    }
+
+    UIViewController *ov = CC26OverlayForView(((UIViewController *)col).view);
+    NSUInteger perPage = CC26RowsPerPage(ov);
+    NSMutableDictionary<NSValue *, NSArray<NSNumber *> *> *plan = [NSMutableDictionary dictionary];
+    NSUInteger firstPage = 0;
+    for (NSUInteger g = 0; g < groups.count; g++) {
+        NSArray<NSString *> *ids = groups[g];
+        if (!ids.count) continue;
+        NSMutableDictionary<NSString *, NSValue *> *placed = [NSMutableDictionary dictionary];
+        NSMutableArray<NSValue *> *occupied = [NSMutableArray array];
+        NSUInteger top = NSUIntegerMax;
+        for (NSString *mid in ids) {
+            CC26Rect t = {};
+            [rectByID[mid] getValue:&t];
+            if (g > 0) {
+                NSUInteger c = 0, r = 0;
+                if (!CC26FirstFreeCell(occupied, t.w, t.h, cols, &c, &r)) continue;
+                t.c = c; t.r = r;
+            }
+            NSValue *tv = [NSValue value:&t withObjCType:@encode(CC26Rect)];
+            [occupied addObject:tv];
+            placed[mid] = tv;
+            top = MIN(top, t.r);
+        }
+        if (!placed.count) continue;
+        // The group starts at the top of its page.
+        NSMutableArray<NSValue *> *shifted = [NSMutableArray array];
+        for (NSString *mid in placed.allKeys) {
+            CC26Rect t = {};
+            [placed[mid] getValue:&t];
+            t.r -= top;
+            placed[mid] = [NSValue value:&t withObjCType:@encode(CC26Rect)];
+            [shifted addObject:placed[mid]];
+        }
+        NSArray<NSNumber *> *breaks = CC26PageBreaks(shifted, perPage);
+        NSUInteger lastPage = 0;
+        for (NSString *mid in placed) {
+            CC26Rect t = {};
+            [placed[mid] getValue:&t];
+            NSUInteger row = 0;
+            NSUInteger page = CC26PageForStockRow(breaks, t.r, &row);
+            lastPage = MAX(lastPage, page);
+            plan[viewByID[mid]] = @[@(t.c), @(firstPage + page), @(row)];
+        }
+        firstPage += lastPage + 1;
+    }
+    for (NSString *mid in rectByID) {
+        if (CC26IsPageDivider(mid)) plan[viewByID[mid]] = @[];
+    }
+    sPlan = plan;
+    CC26SetModulePages(MAX(firstPage, (NSUInteger)1));
+    return sPlan;
+}
+
 static CCUILayoutRect CC26Hook_CCUIModuleCollectionViewController_layoutView_layoutRectForSubview_(CCUIModuleCollectionViewController *self, SEL _cmd, id layoutView, UIView * subview) {
     CCUILayoutRect r = CC26Orig_CCUIModuleCollectionViewController_layoutView_layoutRectForSubview_(self, _cmd, layoutView, subview);
     if (CC26IsLandscape()) return r;
     gCC26LayoutSawEdit = CC26EditAllowed();
     gCC26LayoutSeen = YES;
     if (!gCC26LayoutSawEdit) {
+        CC26RefreshGridConstants();
+        NSUInteger spanRows = (NSUInteger)llround(PageSpan() / kCC26Step);
+        if (spanRows < kCC26Rows) spanRows = kCC26Rows;
+        // Page dividers in Settings ▸ Control Center: each group of modules on its own page.
+        NSDictionary<NSValue *, NSArray<NSNumber *> *> *plan = CC26DividerPlanForPass(self, layoutView);
+        if (plan) {
+            NSArray<NSNumber *> *p = plan[[NSValue valueWithNonretainedObject:subview]];
+            BOOL divider = p && p.count == 0;
+            if (subview.hidden != divider) subview.hidden = divider;
+            if (divider) {
+                // Out of the way, at the top of the first page, 1×1 and hidden.
+                r.origin.x = 0; r.origin.y = 0; r.size.width = 1; r.size.height = 1;
+                return r;
+            }
+            if (p.count == 3) {
+                r.origin.x = p[0].unsignedIntegerValue;
+                r.origin.y = p[1].unsignedIntegerValue * spanRows + p[2].unsignedIntegerValue;
+                NSUInteger cols = kCC26Cols ? kCC26Cols : 4;
+                if (r.size.width > cols) r.size.width = cols;
+            }
+            return r;
+        }
         // Stock layout: rows past the first page go to the next module page, cut so no module
         // is split, and never draw in the spacer under the grid or on the connectivity page.
-        CC26RefreshGridConstants();
         NSArray<NSNumber *> *breaks = CC26StockBreaksForPass(self, layoutView);
         if (breaks.count > 1) {
             NSUInteger row = 0;
             NSUInteger page = CC26PageForStockRow(breaks, r.origin.y, &row);
-            NSUInteger spanRows = (NSUInteger)llround(PageSpan() / kCC26Step);
-            if (spanRows < kCC26Rows) spanRows = kCC26Rows;
             r.origin.y = page * spanRows + row;
         }
         return r;
@@ -3340,8 +3507,19 @@ static CCUILayoutSize CC26Hook_CCUIModuleCollectionViewController_moduleLayoutSi
     if ([context respondsToSelector:@selector(moduleIdentifier)]) {
         mid = ((id (*)(id, SEL))objc_msgSend)(context, @selector(moduleIdentifier));
     }
-    if (mid.length && s.width && s.height && !CC26IsLandscape()) CC26NoteNativeSize(mid, s);
-    if (!CC26EditAllowed()) return s;
+    if (mid.length && s.width && s.height && !CC26IsLandscape()) {
+        CC26NoteNativeSize(mid, s);
+        CC26NoteModuleSeen(mid, s.width, s.height);
+    }
+    if (!CC26EditAllowed()) {
+        // Edit off: the stock size. Settings ▸ Module Sizes is turned off for now
+        // (CC26_SETTINGS_SIZES_ENABLED); its code stays for later.
+#if CC26_SETTINGS_SIZES_ENABLED
+        NSUInteger w = s.width, h = s.height;
+        if (CC26SettingsSize(mid, &w, &h)) s = (CCUILayoutSize){ w, h };
+#endif
+        return s;
+    }
     if (!mid.length) return s;
     CC26EnsureStore();
 
@@ -3523,13 +3701,6 @@ static void CC26Hook_UIViewController_viewDidAppear_(UIViewController *self, SEL
     if ([NSStringFromClass(self.class) containsString:@"ControlCenterOverlayViewController"]) {
         CC26RefreshGridConstants();
         CC26InstallGestures((UIViewController *)self);
-        if (gCC26PendingStockCopy) {
-            UIViewController *ov = (UIViewController *)self;
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.15 * NSEC_PER_SEC)),
-                           dispatch_get_main_queue(), ^{
-                if (gCC26PendingStockCopy && CC26ApplyStockLayout(ov)) gCC26PendingStockCopy = NO;
-            });
-        }
     }
 }
 
@@ -3880,26 +4051,10 @@ static BOOL CC26ApplyStockLayout(UIViewController *ov) {
     return YES;
 }
 
-static void CC26CopyStockLayoutNote(__unused CFNotificationCenterRef c,
-                                    __unused void *o, __unused CFStringRef n,
-                                    __unused const void *obj,
-                                    __unused CFDictionaryRef u) {
-    dispatch_async(dispatch_get_main_queue(), ^{
-        UIViewController *ov = OverlayIn(UIApplication.sharedApplication.keyWindow.rootViewController);
-        // Control Center is usually closed while Settings is open: finish when it next appears.
-        gCC26PendingStockCopy = !(ov && ov.view.window && CC26EditAllowed() && CC26ApplyStockLayout(ov));
-    });
-}
-
 __attribute__((constructor)) static void CC26Ctor_CC26Edit(void) {
     @autoreleasepool {
         CC26InitCachedClasses();
         CC26InstallHooks_CC26Edit__ungrouped();
-        CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(),
-                                        NULL, CC26CopyStockLayoutNote,
-                                        CFSTR("com.controlcenter26/CopyStockLayout"),
-                                        NULL,
-                                        CFNotificationSuspensionBehaviorDeliverImmediately);
         CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(),
                                         NULL, CC26EditReload,
                                         (__bridge CFStringRef)kReloadNotification,

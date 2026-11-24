@@ -20,3 +20,10 @@
 "Replace your layout with the stock Control Center layout?" = "Replace your layout with the stock Control Center layout?";
 "Cancel" = "Cancel";
 "Copy" = "Copy";
+"Module Sizes" = "Module Sizes";
+"Modules" = "Modules";
+"Stock" = "Stock";
+"Set each module's size. Its place in the grid is still set by dragging it in Control Center." = "Set each module's size. Its place in the grid is still set by dragging it in Control Center.";
+"Choose a size for each module. Stock keeps iOS's size. Respring to apply the change." = "Choose a size for each module. Stock keeps iOS's size. Respring to apply the change.";
+"Open Control Center once so its modules are listed here, then come back." = "Open Control Center once so its modules are listed here, then come back.";
+

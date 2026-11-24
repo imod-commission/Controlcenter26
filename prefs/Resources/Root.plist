@@ -136,20 +136,6 @@ FYI: if you have home buttoned iphone, make sure you have more than 10 control c
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>footerText</key>
-			<string>Gives every module its stock iOS size and places them in Control Center's order, so you start from the default layout. Your current positions and sizes are replaced. Needs CC26Edit on.</string>
-		</dict>
-		<dict>
-			<key>action</key>
-			<string>copyStockLayout</string>
-			<key>cell</key>
-			<string>PSButtonCell</string>
-			<key>label</key>
-			<string>Copy Stock Layout</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSGroupCell</string>
-			<key>footerText</key>
 			<string>Made by Lionel and Pala
 
 Based on CCock18 by pawxed (Max)</string>
