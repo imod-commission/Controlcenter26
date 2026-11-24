@@ -40,6 +40,11 @@ static CGFloat    kCC26Step = 79.0;
 BOOL gEditModeEnabled = NO;
 BOOL gEditModeActive  = NO;
 
+// CC26Edit is experimental and off for now: no resizing, moving or saved layout. Control Center
+// shows its own stock layout, and nothing is read from or written to the preferences for it.
+// Set to 1 to bring edit mode back.
+#define CC26_EDIT_MODE_ENABLED 0
+
 static NSMutableDictionary<NSString *, NSArray<NSNumber *> *> *gEditOrigins;
 static NSMutableDictionary<NSString *, NSArray<NSNumber *> *> *gEditSizes;
 static NSMutableDictionary<NSString *, NSArray<NSNumber *> *> *gEditBaseSizes;
@@ -160,6 +165,14 @@ static void CC26InitCachedClasses(void) {
 static NSMutableDictionary<NSString *, NSArray<NSNumber *> *> *gCC26StockRects = nil;
 
 static void CC26EnsureStore(void) {
+    if (!CC26_EDIT_MODE_ENABLED) {
+        // Edit mode is off: nothing is read from the preferences, the stores stay empty in memory.
+        if (!gCC26StockRects) gCC26StockRects = [NSMutableDictionary dictionary];
+        if (!gEditOrigins) gEditOrigins = [NSMutableDictionary dictionary];
+        if (!gEditSizes) gEditSizes = [NSMutableDictionary dictionary];
+        if (!gEditBaseSizes) gEditBaseSizes = [NSMutableDictionary dictionary];
+        return;
+    }
     if (!gCC26StockRects) {
         CFPropertyListRef v = CFPreferencesCopyAppValue(CFSTR("StockGridRects"), CFSTR("com.controlcenter26.preferences"));
         NSDictionary *d = (__bridge NSDictionary *)v;
@@ -197,6 +210,7 @@ static void CC26FlushStore(void) {
 static BOOL gCC26StoreFlushPending = NO;
 static NSUInteger gCC26StoreGeneration = 0;
 static void CC26SaveStore(void) {
+    if (!CC26_EDIT_MODE_ENABLED) return;   // edit mode is off: nothing is written to the preferences
     CC26EnsureStore();
     gCC26StoreGeneration++;
     if (gCC26StoreFlushPending) return;
@@ -242,7 +256,7 @@ static void CC26RefreshGridConstants(void) {
 }
 
 static BOOL CC26EditAllowed(void) {
-    if (!gEnabled || !gEditModeEnabled) return NO;
+    if (!CC26_EDIT_MODE_ENABLED || !gEnabled || !gEditModeEnabled) return NO;
     if (CC26IsLandscape()) return NO;
     return YES;
 }
@@ -3223,7 +3237,7 @@ static NSArray<NSNumber *> *CC26StockBreaksForPass(CCUIModuleCollectionViewContr
             [rects addObject:[NSValue value:&cr withObjCType:@encode(CC26Rect)]];
             NSString *mid = CC26MidForSubview(col, v);
             NSArray<NSNumber *> *native = CC26NativeSize(mid);
-            if (mid.length && native.count >= 2 && native[0].unsignedIntegerValue == lr.size.width &&
+            if (CC26_EDIT_MODE_ENABLED && mid.length && native.count >= 2 && native[0].unsignedIntegerValue == lr.size.width &&
                 native[1].unsignedIntegerValue == lr.size.height) {
                 NSArray *rec = @[@(lr.origin.x), @(lr.origin.y), @(lr.size.width), @(lr.size.height)];
                 CC26EnsureStore();
