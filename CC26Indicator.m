@@ -224,6 +224,7 @@ static BOOL CC26IndicatorIsLandscape(void) {
 // ships in CC18.bundle/PrivateSymbols.bundle; the system "music.note" is only the fallback.
 static NSArray<NSString *> *CC26IndicatorIconNamesForPage(NSUInteger index) {
     if (index == 0) return @[@"heart.fill"];
+    if (index < gCC26ModulePages) return @[@"square.grid.2x2.fill", @"square.grid.2x2"];
     if ((NSInteger)index == CC26MediaPageIndex()) return @[@"music", @"music.note"];
     if ((NSInteger)index == CC26ConnectivityPageIndex()) return @[@"antenna.radiowaves.left.and.right"];
     return @[@"circle.fill"];

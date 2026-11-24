@@ -121,16 +121,20 @@ CGFloat PageSpan(void) {
     return (CGFloat)(gridRows + spacerRows) * step;
 }
 
+// Module pages come first (more than one when the modules overflow a page), then the
+// connectivity page, then the media page. CC26Edit.m keeps gCC26ModulePages up to date.
+NSUInteger gCC26ModulePages = 1;
+
 NSInteger CC26ConnectivityPageIndex(void) {
-    return gConnectivityPageEnabled ? 1 : -1;
+    return gConnectivityPageEnabled ? (NSInteger)gCC26ModulePages : -1;
 }
 
 NSInteger CC26MediaPageIndex(void) {
-    return gConnectivityPageEnabled ? 2 : 1;
+    return (NSInteger)gCC26ModulePages + (gConnectivityPageEnabled ? 1 : 0);
 }
 
 NSUInteger CC26PageCount(void) {
-    return 2 + (gConnectivityPageEnabled ? 1 : 0);
+    return gCC26ModulePages + 1 + (gConnectivityPageEnabled ? 1 : 0);
 }
 
 UIViewController *CC26OverlayForView(UIView *view) {

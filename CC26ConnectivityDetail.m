@@ -542,6 +542,24 @@ static UIColor *CCAMenuHighlight(void) {
 
 // iOS 26 menu: a light glass panel that grows out of the pressed tile (`anchor`, in the
 // coordinates of `container`), with a soft dim behind it; a tap outside closes it.
+static NSHashTable<UIView *> *CCAOpenPanels(void) {
+    static NSHashTable *table;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ table = [NSHashTable weakObjectsHashTable]; });
+    return table;
+}
+
+// Control Center is going away: drop every open menu and its dim at once.
+void CC26ConnectivityDismissAllDetails(void) {
+    for (UIView *panel in CCAOpenPanels().allObjects) {
+        UIView *container = panel.superview;
+        [panel.layer removeAllAnimations];
+        [panel removeFromSuperview];
+        [[container viewWithTag:kCCADetailTag + 1] removeFromSuperview];
+    }
+    [CCAOpenPanels() removeAllObjects];
+}
+
 static UIView *CCAShowMenu(UIView *container, NSString *kind, CGRect anchor) {
     if (!container) return nil;
     [[container viewWithTag:kCCADetailTag + 1] removeFromSuperview];
@@ -566,6 +584,7 @@ static UIView *CCAShowMenu(UIView *container, NSString *kind, CGRect anchor) {
     panel.maxHeight = maxH;
     panel.baseTop = top;
     [container addSubview:panel];
+    [CCAOpenPanels() addObject:panel];
     UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:panel action:@selector(closePanel)];
     [dim addGestureRecognizer:tap];
 

@@ -77,7 +77,7 @@
     UIViewController *collection = ModuleCollection(overlay);
     if (!collection.view) return;
 
-    BOOL hide = (gCurrentPage != 0);
+    BOOL hide = (gCurrentPage >= (NSInteger)gCC26ModulePages);
     CGFloat targetAlpha = hide ? 0.0 : 1.0;
 
     NSMutableArray<UIView *> *targets = [NSMutableArray array];

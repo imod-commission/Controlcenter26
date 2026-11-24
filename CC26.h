@@ -92,6 +92,8 @@ BOOL CC26LIQApplyGlass(UIView *host, CGFloat radius);
 UIViewController *CC26OverlayForView(UIView *view);
 void CC26PlayOpenStretch(UIViewController *overlay);
 void CC26DismissEmbeddedConnectivity(UIViewController *overlay);
+void CC26ConnectivityDismissAllDetails(void);   // closes every open connectivity menu (CC dismissed)
+extern NSUInteger gCC26ModulePages;             // module pages before the connectivity/media pages
 void CC26StripExpandedBackground(UIView *container);
 
 UIViewController *OverlayIn(UIViewController *root);

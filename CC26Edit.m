@@ -97,6 +97,25 @@ static void CC26PresentationSize(NSString *mid, NSUInteger *w, NSUInteger *h);
 static BOOL CC26ModuleSupportsResizing(NSString *mid);
 static CCUILayoutSize CC26ResizeCandidate(NSString *mid, NSUInteger startW, NSUInteger startH, CGPoint translation);
 static BOOL CC26SizeAllowed(NSUInteger w, NSUInteger h);
+static void CC26PlaceNewModule(NSString *mid, CCUILayoutSize size, NSArray<NSString *> *ids);
+static void CC26SetModulePages(NSUInteger count);
+// What the last layout pass used (CC26 Edit's layout or the stock one), to notice a toggle.
+static BOOL gCC26LayoutSawEdit = NO;
+static BOOL gCC26LayoutSeen = NO;
+
+// Stock iOS size of each module, as moduleLayoutSizeForContentModuleContext: answers it
+// before the edit sizes are applied (portrait only).
+static NSMutableDictionary<NSString *, NSArray<NSNumber *> *> *CC26NativeSizes(void) {
+    static NSMutableDictionary *d = nil;
+    if (!d) d = [NSMutableDictionary dictionary];
+    return d;
+}
+static void CC26NoteNativeSize(NSString *mid, CCUILayoutSize s) {
+    CC26NativeSizes()[mid] = @[@(s.width), @(s.height)];
+}
+static NSArray<NSNumber *> *CC26NativeSize(NSString *mid) {
+    return mid.length ? CC26NativeSizes()[mid] : nil;
+}
 static BOOL CC26DragSizeAllowedForModule(NSString *mid, NSUInteger w, NSUInteger h);
 static NSString *CC26PrettyNameForModule(UIViewController *m);
 static BOOL CC26RectsOverlap(CC26Rect a, CC26Rect b);
@@ -136,7 +155,17 @@ static void CC26InitCachedClasses(void) {
     });
 }
 
+// Stock iOS rect (col, row, w, h; portrait, rows counted from the top of the grid) of each
+// module, recorded while CC26 Edit is off; Copy Stock Layout and turning Edit on start from it.
+static NSMutableDictionary<NSString *, NSArray<NSNumber *> *> *gCC26StockRects = nil;
+
 static void CC26EnsureStore(void) {
+    if (!gCC26StockRects) {
+        CFPropertyListRef v = CFPreferencesCopyAppValue(CFSTR("StockGridRects"), CFSTR("com.controlcenter26.preferences"));
+        NSDictionary *d = (__bridge NSDictionary *)v;
+        gCC26StockRects = [d isKindOfClass:NSDictionary.class] ? [d mutableCopy] : [NSMutableDictionary dictionary];
+        if (v) CFRelease(v);
+    }
     if (!gEditOrigins) {
         CFPropertyListRef v = CFPreferencesCopyAppValue(CFSTR("EditGridOrigins"), CFSTR("com.controlcenter26.preferences"));
         gEditOrigins = [(__bridge NSDictionary *)v mutableCopy] ?: [NSMutableDictionary dictionary];
@@ -154,12 +183,29 @@ static void CC26EnsureStore(void) {
     }
 }
 
-static void CC26SaveStore(void) {
+static void CC26FlushStore(void) {
     CC26EnsureStore();
     CFPreferencesSetAppValue(CFSTR("EditGridOrigins"), (__bridge CFPropertyListRef)[gEditOrigins copy], CFSTR("com.controlcenter26.preferences"));
     CFPreferencesSetAppValue(CFSTR("EditGridSizes"),   (__bridge CFPropertyListRef)[gEditSizes copy],   CFSTR("com.controlcenter26.preferences"));
     CFPreferencesSetAppValue(CFSTR("EditBaseSizes"),   (__bridge CFPropertyListRef)[gEditBaseSizes copy], CFSTR("com.controlcenter26.preferences"));
+    CFPreferencesSetAppValue(CFSTR("StockGridRects"),  (__bridge CFPropertyListRef)[gCC26StockRects copy], CFSTR("com.controlcenter26.preferences"));
     CFPreferencesAppSynchronize(CFSTR("com.controlcenter26.preferences"));
+}
+
+// The in-memory store is the truth; writing it to cfprefsd on every layout pass made edit
+// mode stutter, so writes are coalesced into one flush shortly after the last change.
+static BOOL gCC26StoreFlushPending = NO;
+static NSUInteger gCC26StoreGeneration = 0;
+static void CC26SaveStore(void) {
+    CC26EnsureStore();
+    gCC26StoreGeneration++;
+    if (gCC26StoreFlushPending) return;
+    gCC26StoreFlushPending = YES;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        gCC26StoreFlushPending = NO;
+        CC26FlushStore();
+    });
 }
 
 static BOOL CC26IsNotchedDevice(void) {
@@ -1115,6 +1161,13 @@ static BOOL CC26WasResizedFromOneByOne(NSString *mid) {
     NSUInteger curW = 1, curH = 1;
     CC26PresentationSize(mid, &curW, &curH);
     if (curW == 1 && curH == 1) return NO;
+
+    // A module shown at its own stock size (a 2x2 or 2x1 module, e.g. after Copy Stock
+    // Layout) draws its own content: no title overlay, no icon re-layout.
+    NSArray<NSNumber *> *native = CC26NativeSize(mid);
+    if (native.count >= 2 && (native[0].unsignedIntegerValue != 1 || native[1].unsignedIntegerValue != 1)) {
+        return NO;
+    }
 
     NSArray<NSNumber *> *known = CC26KnownBaseSize(mid);
     if (known.count >= 2) {
@@ -2214,8 +2267,10 @@ static void CC26ForceExitEdit(UIViewController *ov) {
         CCUILayoutSize p = gCC26PendingResizeSize;
         gCC26PendingResizeID = nil;
         gCC26PendingResizeSize = (CCUILayoutSize){0, 0};
-        if (g.state == UIGestureRecognizerStateEnded && p.width && p.height &&
-            CC26SizeAllowed(p.width, p.height)) {
+        // A relayout during the drag can cancel the pan; the size shown when the finger lifts
+        // is still the one the user chose, so keep it (it used to fall back to the old size).
+        if ((g.state == UIGestureRecognizerStateEnded || g.state == UIGestureRecognizerStateCancelled) &&
+            p.width && p.height && CC26SizeAllowed(p.width, p.height)) {
             [self commitResize:mid w:p.width h:p.height overlay:ov];
         }
         objc_setAssociatedObject(g, kCC26StartSzKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -2272,6 +2327,9 @@ static void CC26ForceExitEdit(UIViewController *ov) {
     if (!CC26SizeAllowed(w, h)) return;
 
     NSUInteger capR = CC26VisibleRowCap(ov);
+    // Keep the resized module on the visible rows: a widget grown at the bottom moves up
+    // instead of falling back to its old size.
+    if (capR + 1 >= h && row + h > capR + 1) row = capR + 1 - h;
 
     NSMutableDictionary<NSString *, NSValue *> *snapshot = [NSMutableDictionary dictionary];
     for (UIViewController *m in ModuleControllers(ov)) {
@@ -2315,27 +2373,41 @@ static void CC26ForceExitEdit(UIViewController *ov) {
             return [a compare:b];
         }];
 
-        BOOL allFit = YES;
+        NSMutableArray<NSString *> *overflow = [NSMutableArray array];
         for (NSString *oid in colliders) {
             CC26Rect orig = {};
             [snapshot[oid] getValue:&orig];
             NSUInteger cMaxRow = (capR + 1 >= orig.h) ? (capR - orig.h + 1) : 0;
             NSUInteger nc = 0, nr = 0;
             if (!CC26FindFreeCellFor(placed, orig.c, orig.r, orig.w, orig.h, cMaxRow, &nc, &nr)) {
-                allFit = NO;
-                break;
+                // No room left on this page: it moves to the next page instead of the
+                // resize being dropped (which put the widget back to 1x1).
+                [overflow addObject:oid];
+                continue;
             }
             CC26Rect np = {nc, nr, orig.w, orig.h};
             placed[oid] = [NSValue value:&np withObjCType:@encode(CC26Rect)];
         }
 
-        if (allFit) {
+        {
             resolved = YES;
             gEditSizes[mid] = @[@(w), @(h)];
             for (NSString *oid in placed) {
                 CC26Rect r = {};
                 [placed[oid] getValue:&r];
                 CC26SetOrigin(oid, @[@(r.c), @(page * kCC26Rows + r.r)]);
+            }
+            if (overflow.count) {
+                NSMutableArray<NSString *> *ids = [NSMutableArray array];
+                for (UIViewController *m in ModuleControllers(ov)) {
+                    NSString *oid = CC26Mid(m);
+                    if (oid.length) [ids addObject:oid];
+                }
+                for (NSString *oid in overflow) {
+                    CC26Rect orig = {};
+                    [snapshot[oid] getValue:&orig];
+                    CC26PlaceNewModule(oid, (CCUILayoutSize){orig.w, orig.h}, ids);
+                }
             }
         }
     }
@@ -2849,28 +2921,207 @@ static void CC26InstallGestures(UIViewController *ov) {
 
 
 static CCUILayoutRect (*CC26Orig_CCUIModuleCollectionViewController_layoutView_layoutRectForSubview_)(CCUIModuleCollectionViewController *, SEL, id, UIView *);
+// A module with no saved origin yet (newly added in Settings) goes into the first free cell,
+// page by page, so it never lands on top of another module or past the bottom of a page.
+static void CC26PlaceNewModule(NSString *mid, CCUILayoutSize size, NSArray<NSString *> *ids) {
+    if (!mid.length) return;
+    NSUInteger w = size.width ? size.width : 1, h = size.height ? size.height : 1;
+    NSArray<NSNumber *> *own = gEditSizes[mid];
+    if (own.count >= 2) { w = own[0].unsignedIntegerValue; h = own[1].unsignedIntegerValue; }
+    w = MIN(MAX(w, (NSUInteger)1), kCC26Cols);
+    h = MIN(MAX(h, (NSUInteger)1), kCC26Rows);
+
+    NSMutableDictionary<NSNumber *, NSMutableDictionary<NSString *, NSValue *> *> *byPage = [NSMutableDictionary dictionary];
+    NSUInteger maxPage = 0;
+    for (NSString *oid in ids) {
+        if ([oid isEqualToString:mid]) continue;
+        NSArray<NSNumber *> *o = CC26GetOrigin(oid);
+        if (!o) o = gEditOrigins[oid];
+        if (o.count < 2) continue;
+        NSArray<NSNumber *> *s = gEditSizes[oid];
+        if (s.count < 2) s = gEditBaseSizes[oid];
+        if (s.count < 2) s = CC26KnownBaseSize(oid);
+        NSUInteger ow = s.count >= 2 ? s[0].unsignedIntegerValue : 1;
+        NSUInteger oh = s.count >= 2 ? s[1].unsignedIntegerValue : 1;
+        NSUInteger abs = o[1].unsignedIntegerValue;
+        NSUInteger page = abs / kCC26Rows;
+        CC26Rect rect = {o[0].unsignedIntegerValue, abs % kCC26Rows, ow, oh};
+        NSMutableDictionary *occ = byPage[@(page)];
+        if (!occ) { occ = [NSMutableDictionary dictionary]; byPage[@(page)] = occ; }
+        occ[oid] = [NSValue valueWithBytes:&rect objCType:@encode(CC26Rect)];
+        if (page > maxPage) maxPage = page;
+    }
+    for (NSUInteger page = 0; page <= maxPage + 1; page++) {
+        NSUInteger c = 0, r = 0;
+        if (CC26FindFreeCellFor(byPage[@(page)] ?: @{}, 0, 0, w, h, kCC26Rows - 1, &c, &r)) {
+            CC26SetOrigin(mid, @[@(c), @(page * kCC26Rows + r)]);
+            CC26SaveStore();
+            return;
+        }
+    }
+}
+
+// Remembers which page each module is on; when the number of module pages changes the
+// connectivity and media pages move after them and the page indicator is rebuilt.
+static void CC26NoteModulePage(NSString *mid, NSUInteger page, NSArray<NSString *> *ids) {
+    static NSMutableDictionary<NSString *, NSNumber *> *sPages = nil;
+    if (!sPages) sPages = [NSMutableDictionary dictionary];
+    sPages[mid] = @(page);
+    if (ids && sPages.count > ids.count) {
+        NSMutableSet *stale = [NSMutableSet setWithArray:sPages.allKeys];
+        [stale minusSet:[NSSet setWithArray:ids]];
+        [sPages removeObjectsForKeys:stale.allObjects];
+    }
+    NSUInteger maxPage = 0;
+    for (NSNumber *p in sPages.allValues) maxPage = MAX(maxPage, p.unsignedIntegerValue);
+    CC26SetModulePages(maxPage + 1);
+}
+
+static void CC26SetModulePages(NSUInteger count) {
+    NSUInteger pages = MIN(MAX(count, (NSUInteger)1), (NSUInteger)4);
+    if (pages == gCC26ModulePages) return;
+    gCC26ModulePages = pages;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        UIViewController *ov = OverlayIn(UIApplication.sharedApplication.keyWindow.rootViewController);
+        if (ov) [CC26.shared installPageIndicatorOnOverlay:ov];
+    });
+}
+
+// Rows each module page shows: the grid's rows, or fewer when the screen cuts it short.
+static NSUInteger CC26RowsPerPage(UIViewController *ov) {
+    NSUInteger rows = kCC26Rows ? kCC26Rows : 1;
+    if (ov) rows = MIN(rows, CC26VisibleRowCap(ov) + 1);
+    return MAX(rows, (NSUInteger)1);
+}
+
+// Where each page starts, in stock rows: every `perPage` rows, or earlier when a module would
+// be cut in two by the page edge (that module then opens the next page).
+static NSArray<NSNumber *> *CC26PageBreaks(NSArray<NSValue *> *rects, NSUInteger perPage) {
+    NSMutableArray<NSNumber *> *breaks = [NSMutableArray arrayWithObject:@0];
+    if (!perPage) return breaks;
+    NSUInteger bottom = 0;
+    for (NSValue *v in rects) { CC26Rect r = {}; [v getValue:&r]; bottom = MAX(bottom, r.r + r.h); }
+    NSUInteger top = 0;
+    while (top + perPage < bottom && breaks.count < 4) {
+        NSUInteger cut = top + perPage;
+        for (NSValue *v in rects) {
+            CC26Rect r = {};
+            [v getValue:&r];
+            if (r.r > top && r.r < cut && r.r + r.h > cut) cut = r.r;
+        }
+        [breaks addObject:@(cut)];
+        top = cut;
+    }
+    return breaks;
+}
+
+static NSUInteger CC26PageForStockRow(NSArray<NSNumber *> *breaks, NSUInteger y, NSUInteger *row) {
+    NSUInteger page = 0;
+    for (NSUInteger i = 1; i < breaks.count; i++) if (y >= breaks[i].unsignedIntegerValue) page = i;
+    if (row) *row = y - breaks[page].unsignedIntegerValue;
+    return page;
+}
+
+// mid of a module container view; cached so a layout pass does not walk every container
+// for every subview.
+static NSString *CC26MidForSubview(id col, UIView *subview) {
+    static NSMapTable<UIView *, NSString *> *cache = nil;
+    if (!cache) cache = [NSMapTable weakToStrongObjectsMapTable];
+    NSString *mid = [cache objectForKey:subview];
+    if (mid) return mid.length ? mid : nil;
+    NSDictionary *containers = nil;
+    @try { containers = [col valueForKey:@"moduleContainerViewByIdentifier"]; }
+    @catch (__unused NSException *e) {}
+    [cache removeAllObjects];
+    [containers enumerateKeysAndObjectsUsingBlock:^(NSString *key, id value, __unused BOOL *stop) {
+        UIView *cand = [value isKindOfClass:UIView.class] ? value
+                    : ([value respondsToSelector:@selector(view)] ? [value view] : nil);
+        if (cand && key.length) [cache setObject:key forKey:cand];
+    }];
+    mid = [cache objectForKey:subview];
+    if (!mid) [cache setObject:@"" forKey:subview];
+    return mid;
+}
+
+// Stock layout with paging: page breaks for this layout pass (computed once per pass), and the
+// stock rect of each module recorded for Copy Stock Layout.
+static NSArray<NSNumber *> *CC26StockBreaksForPass(CCUIModuleCollectionViewController *col, id layoutView) {
+    static NSArray<NSNumber *> *sBreaks = nil;
+    static BOOL sValid = NO;
+    if (sValid && sBreaks) return sBreaks;
+    NSMutableArray<NSValue *> *rects = [NSMutableArray array];
+    BOOL changed = NO;
+    if ([layoutView isKindOfClass:UIView.class]) {
+        for (UIView *v in [(UIView *)layoutView subviews]) {
+            CCUILayoutRect lr = CC26Orig_CCUIModuleCollectionViewController_layoutView_layoutRectForSubview_(
+                col, @selector(layoutView:layoutRectForSubview:), layoutView, v);
+            if (!lr.size.width || !lr.size.height) continue;
+            CC26Rect cr = {lr.origin.x, lr.origin.y, lr.size.width, lr.size.height};
+            [rects addObject:[NSValue value:&cr withObjCType:@encode(CC26Rect)]];
+            NSString *mid = CC26MidForSubview(col, v);
+            NSArray<NSNumber *> *native = CC26NativeSize(mid);
+            if (mid.length && native.count >= 2 && native[0].unsignedIntegerValue == lr.size.width &&
+                native[1].unsignedIntegerValue == lr.size.height) {
+                NSArray *rec = @[@(lr.origin.x), @(lr.origin.y), @(lr.size.width), @(lr.size.height)];
+                CC26EnsureStore();
+                if (![gCC26StockRects[mid] isEqualToArray:rec]) { gCC26StockRects[mid] = rec; changed = YES; }
+            }
+        }
+    }
+    if (changed) CC26SaveStore();
+    UIViewController *ov = CC26OverlayForView(((UIViewController *)col).view);
+    sBreaks = gPagingEnabled ? CC26PageBreaks(rects, CC26RowsPerPage(ov)) : @[@0];
+    sValid = YES;
+    dispatch_async(dispatch_get_main_queue(), ^{ sValid = NO; });
+    CC26SetModulePages(sBreaks.count);
+    return sBreaks;
+}
+
 static CCUILayoutRect CC26Hook_CCUIModuleCollectionViewController_layoutView_layoutRectForSubview_(CCUIModuleCollectionViewController *self, SEL _cmd, id layoutView, UIView * subview) {
     CCUILayoutRect r = CC26Orig_CCUIModuleCollectionViewController_layoutView_layoutRectForSubview_(self, _cmd, layoutView, subview);
-    if (!CC26EditAllowed()) return r;
+    if (CC26IsLandscape()) return r;
+    gCC26LayoutSawEdit = CC26EditAllowed();
+    gCC26LayoutSeen = YES;
+    if (!gCC26LayoutSawEdit) {
+        // Stock layout: rows past the first page go to the next module page, cut so no module
+        // is split, and never draw in the spacer under the grid or on the connectivity page.
+        CC26RefreshGridConstants();
+        NSArray<NSNumber *> *breaks = CC26StockBreaksForPass(self, layoutView);
+        if (breaks.count > 1) {
+            NSUInteger row = 0;
+            NSUInteger page = CC26PageForStockRow(breaks, r.origin.y, &row);
+            NSUInteger spanRows = (NSUInteger)llround(PageSpan() / kCC26Step);
+            if (spanRows < kCC26Rows) spanRows = kCC26Rows;
+            r.origin.y = page * spanRows + row;
+        }
+        return r;
+    }
     CC26RefreshGridConstants();
 
     NSDictionary *containers = nil;
     @try { containers = [(id)self valueForKey:@"moduleContainerViewByIdentifier"]; }
     @catch (__unused NSException *e) {}
-    __block NSString *mid = nil;
-    [containers enumerateKeysAndObjectsUsingBlock:^(NSString *key, id value, BOOL *stop) {
-        UIView *cand = [value isKindOfClass:UIView.class] ? value
-                    : ([value respondsToSelector:@selector(view)] ? [value view] : nil);
-        if (cand == subview) { mid = key; *stop = YES; }
-    }];
+    NSString *mid = CC26MidForSubview(self, subview);
     if (!mid.length) return r;
 
     CC26EnsureStore();
 
-    CC26MigrateMissingOrigins(OverlayIn(UIApplication.sharedApplication.keyWindow.rootViewController));
+    // Migrating needs every module's origin; once per store change and orientation is enough
+    // (it used to run for every subview of every layout pass).
+    static NSUInteger sMigratedGen = NSUIntegerMax;
+    static BOOL sMigratedLandscape = NO;
+    static NSUInteger sMigratedCount = 0;
+    BOOL landscapeNow = CC26IsLandscape();
+    if (sMigratedGen != gCC26StoreGeneration || sMigratedLandscape != landscapeNow ||
+        sMigratedCount != containers.count) {
+        CC26MigrateMissingOrigins(OverlayIn(UIApplication.sharedApplication.keyWindow.rootViewController));
+        sMigratedGen = gCC26StoreGeneration;
+        sMigratedLandscape = landscapeNow;
+        sMigratedCount = containers.count;
+    }
 
     if (!CC26GetOrigin(mid) && !gEditOrigins[mid]) {
-        CC26SetOrigin(mid, @[@(r.origin.x), @(r.origin.y)]);
+        CC26PlaceNewModule(mid, r.size, containers.allKeys);
     }
 
     NSArray<NSNumber *> *sz = gEditSizes[mid];
@@ -2891,8 +3142,16 @@ static CCUILayoutRect CC26Hook_CCUIModuleCollectionViewController_layoutView_lay
     NSArray<NSNumber *> *o = CC26GetOrigin(mid);
     if (!o) o = gEditOrigins[mid];
     if (o.count >= 2) {
-        CCUILayoutPoint p = { o[0].unsignedIntegerValue, o[1].unsignedIntegerValue };
+        // Saved rows are page * kCC26Rows + row; each page is drawn PageSpan() further down,
+        // which is where the vertical paging transform shows it.
+        NSUInteger abs = o[1].unsignedIntegerValue;
+        NSUInteger page = kCC26Rows ? abs / kCC26Rows : 0;
+        NSUInteger row = kCC26Rows ? abs % kCC26Rows : abs;
+        NSUInteger spanRows = (NSUInteger)llround(PageSpan() / kCC26Step);
+        if (spanRows < kCC26Rows) spanRows = kCC26Rows;
+        CCUILayoutPoint p = { o[0].unsignedIntegerValue, page * spanRows + row };
         r.origin = p;
+        CC26NoteModulePage(mid, page, containers.allKeys);
     }
     return r;
 }
@@ -2900,11 +3159,12 @@ static CCUILayoutRect CC26Hook_CCUIModuleCollectionViewController_layoutView_lay
 static CCUILayoutSize (*CC26Orig_CCUIModuleCollectionViewController_moduleLayoutSizeForContentModuleContext_forOrientation_)(CCUIModuleCollectionViewController *, SEL, id, NSInteger);
 static CCUILayoutSize CC26Hook_CCUIModuleCollectionViewController_moduleLayoutSizeForContentModuleContext_forOrientation_(CCUIModuleCollectionViewController *self, SEL _cmd, id context, NSInteger orientation) {
     CCUILayoutSize s = CC26Orig_CCUIModuleCollectionViewController_moduleLayoutSizeForContentModuleContext_forOrientation_(self, _cmd, context, orientation);
-    if (!CC26EditAllowed()) return s;
     NSString *mid = nil;
     if ([context respondsToSelector:@selector(moduleIdentifier)]) {
         mid = ((id (*)(id, SEL))objc_msgSend)(context, @selector(moduleIdentifier));
     }
+    if (mid.length && s.width && s.height && !CC26IsLandscape()) CC26NoteNativeSize(mid, s);
+    if (!CC26EditAllowed()) return s;
     if (!mid.length) return s;
     CC26EnsureStore();
 
@@ -2956,6 +3216,10 @@ static void CC26Hook_UIViewController_viewDidAppear_(UIViewController *self, SEL
 static void (*CC26Orig_UIViewController_viewDidDisappear_)(UIViewController *, SEL, BOOL);
 static void CC26Hook_UIViewController_viewDidDisappear_(UIViewController *self, SEL _cmd, BOOL animated) {
     CC26Orig_UIViewController_viewDidDisappear_(self, _cmd, animated);
+    if (CC26IsControlCenterClass(self) &&
+        [NSStringFromClass(self.class) containsString:@"ControlCenterOverlayViewController"]) {
+        CC26ConnectivityDismissAllDetails();
+    }
     if (!gEditModeActive || !CC26IsControlCenterClass(self)) return;
     if ([NSStringFromClass(self.class) containsString:@"ControlCenterOverlayViewController"]) {
         [[CC26EditProxy shared] exitEditOn:(UIViewController *)self];
@@ -3033,6 +3297,7 @@ static void (*CC26Orig_CCUIModularControlCenterOverlayViewController_setPresenta
 static void CC26Hook_CCUIModularControlCenterOverlayViewController_setPresentationState_(CCUIModularControlCenterOverlayViewController *self, SEL _cmd, NSInteger state) {
     CC26Orig_CCUIModularControlCenterOverlayViewController_setPresentationState_(self, _cmd, state);
     if (state == 1) return;
+    CC26ConnectivityDismissAllDetails();
     if (!gEditModeActive) return;
     if (CACurrentMediaTime() - gEditModeEnteredAt < 1.0) return;
     [[CC26EditProxy shared] exitEditOn:(UIViewController *)self];
@@ -3095,18 +3360,62 @@ static void CC26ScheduleRotationRefresh(void) {
     }
 }
 
+static BOOL CC26ApplyStockLayout(UIViewController *ov);
+
+// Asks every module for its size again and lays the grid out with the layout now in force:
+// Control Center keeps the sizes it got, so turning CC26 Edit on or off left stock sizes on
+// edited origins (or the other way round) until a respring.
+static void CC26RefreshForEditToggle(UIViewController *ov) {
+    UIViewController *col = ov ? ModuleCollection(ov) : nil;
+    if (!col) return;
+    BOOL on = CC26EditAllowed();
+    if (on) {
+        // Nothing arranged yet: start from the stock layout as it is drawn now.
+        CC26EnsureStore();
+        BOOL any = NO;
+        for (UIViewController *m in ModuleControllers(ov)) if (CC26GetOrigin(CC26Mid(m))) { any = YES; break; }
+        if (!any && CC26ApplyStockLayout(ov)) return;
+    } else if (gEditModeActive) {
+        [[CC26EditProxy shared] exitEditOn:ov];
+    }
+    for (UIViewController *m in ModuleControllers(ov)) {
+        id module = nil, ctx = nil;
+        @try { module = [m valueForKey:@"module"]; } @catch (__unused NSException *e) {}
+        @try { ctx = [module valueForKey:@"contentModuleContext"]; } @catch (__unused NSException *e) {}
+        if ([ctx respondsToSelector:NSSelectorFromString(@"requestLayoutSizeUpdate")]) {
+            ((void (*)(id, SEL))objc_msgSend)(ctx, NSSelectorFromString(@"requestLayoutSizeUpdate"));
+        }
+    }
+    if (on) {
+        [[CC26EditProxy shared] relayout:ov];
+    } else {
+        CC26SetModulePages(1);
+        [col.view setNeedsLayout];
+        [col.view layoutIfNeeded];
+    }
+    for (UIViewController *m in ModuleControllers(ov)) {
+        CC26ApplyRadiusToModule(m);
+        CC26RefreshPresentation(m, ov);
+    }
+}
+
 static void CC26EditReload(__unused CFNotificationCenterRef c,
                           __unused void *o, __unused CFStringRef n,
                           __unused const void *obj,
                           __unused CFDictionaryRef u) {
-    if (!gEditModeEnabled && gEditModeActive) {
+    // tweak.m reads the new prefs from its own observer; look once both have run.
+    dispatch_async(dispatch_get_main_queue(), ^{
         UIViewController *ov = OverlayIn(UIApplication.sharedApplication.keyWindow.rootViewController);
-        if (ov) [[CC26EditProxy shared] exitEditOn:ov];
-    }
+        if (!gEditModeEnabled && gEditModeActive && ov) [[CC26EditProxy shared] exitEditOn:ov];
+        if (ov && gCC26LayoutSeen && !CC26IsLandscape() && gCC26LayoutSawEdit != CC26EditAllowed()) {
+            CC26RefreshForEditToggle(ov);
+        }
+    });
 }
 
-// "Copy Stock Layout" from the prefs: take every module's stock iOS size and place
-// the modules in Control Center's own order, first fit, as iOS does.
+// "Copy Stock Layout" from the prefs: every module gets the rect stock iOS gives it (recorded
+// while CC26 Edit was off), cut into pages so no module is split; a module without a recorded
+// rect gets its stock size in the first free cell, in Control Center's order.
 static BOOL gCC26PendingStockCopy;
 
 static BOOL CC26ApplyStockLayout(UIViewController *ov) {
@@ -3124,25 +3433,27 @@ static BOOL CC26ApplyStockLayout(UIViewController *ov) {
     UIInterfaceOrientation orient = ov.view.window.windowScene.interfaceOrientation;
     if (orient == UIInterfaceOrientationUnknown) orient = UIInterfaceOrientationPortrait;
 
+    // Control Center's order: the fixed modules (not in the user's list) first, then the
+    // user's modules in the order Settings shows them.
     NSMutableDictionary<NSString *, UIViewController *> *byID = [NSMutableDictionary dictionary];
-    NSMutableArray<NSString *> *ids = [NSMutableArray array];
     for (UIViewController *m in mods) {
         NSString *mid = CC26Mid(m);
         if (mid.length) byID[mid] = m;
     }
-    for (NSString *mid in CC26ProviderOrderedIdentifiers()) {
-        if (byID[mid] && ![ids containsObject:mid]) [ids addObject:mid];
-    }
+    NSArray<NSString *> *userOrder = CC26ProviderOrderedIdentifiers() ?: @[];
+    NSMutableArray<NSString *> *ids = [NSMutableArray array];
     for (UIViewController *m in mods) {
         NSString *mid = CC26Mid(m);
-        if (mid.length && ![ids containsObject:mid]) [ids addObject:mid];
+        if (mid.length && ![userOrder containsObject:mid] && ![ids containsObject:mid]) [ids addObject:mid];
+    }
+    for (NSString *mid in userOrder) {
+        if (byID[mid] && ![ids containsObject:mid]) [ids addObject:mid];
     }
 
-    NSMutableArray<NSValue *> *placed = [NSMutableArray array];
+    NSMutableDictionary<NSString *, NSValue *> *sizes = [NSMutableDictionary dictionary];
     for (NSString *mid in ids) {
         UIViewController *m = byID[mid];
         CC26EnsureBaseSize(m, ov);
-
         id module = nil, ctx = nil;
         @try { module = [m valueForKey:@"module"]; } @catch (__unused NSException *e) {}
         @try { ctx = [module valueForKey:@"contentModuleContext"]; } @catch (__unused NSException *e) {}
@@ -3154,17 +3465,54 @@ static BOOL CC26ApplyStockLayout(UIViewController *ov) {
         }
         NSUInteger w = s.width, h = s.height;
         if (w == 0 || h == 0) CC26EffectiveSize(mid, &w, &h);
-        w = MAX((NSUInteger)1, MIN(w, kCC26Cols));
-        h = MAX((NSUInteger)1, MIN(h, kCC26Rows));
+        CCUILayoutSize fs = {MAX((NSUInteger)1, MIN(w, kCC26Cols)), MAX((NSUInteger)1, MIN(h, kCC26Rows))};
+        sizes[mid] = [NSValue value:&fs withObjCType:@encode(CCUILayoutSize)];
+    }
 
-        NSUInteger bw = 1, bh = 1;
-        NSArray<NSNumber *> *base = gEditBaseSizes[mid];
-        if (base.count >= 2) { bw = base[0].unsignedIntegerValue; bh = base[1].unsignedIntegerValue; }
-        if (w != bw || h != bh) gEditSizes[mid] = @[@(w), @(h)];
+    // Stock rects recorded while Edit was off, kept only when they still match the stock size
+    // and do not overlap one another.
+    NSMutableDictionary<NSString *, NSValue *> *stock = [NSMutableDictionary dictionary];
+    for (NSString *mid in ids) {
+        NSArray<NSNumber *> *a = gCC26StockRects[mid];
+        if (a.count < 4) continue;
+        CCUILayoutSize fs = {};
+        [sizes[mid] getValue:&fs];
+        CC26Rect t = {a[0].unsignedIntegerValue, a[1].unsignedIntegerValue,
+                      a[2].unsignedIntegerValue, a[3].unsignedIntegerValue};
+        if (t.w != fs.width || t.h != fs.height || t.c + t.w > kCC26Cols) continue;
+        BOOL clash = NO;
+        for (NSValue *v in stock.allValues) {
+            CC26Rect o = {};
+            [v getValue:&o];
+            if (CC26RectsOverlap(t, o)) { clash = YES; break; }
+        }
+        if (!clash) stock[mid] = [NSValue value:&t withObjCType:@encode(CC26Rect)];
+    }
 
+    NSMutableArray<NSValue *> *placed = [NSMutableArray array];   // CC26Rect, r = page * kCC26Rows + row
+    NSArray<NSNumber *> *breaks = CC26PageBreaks(stock.allValues, CC26RowsPerPage(ov));
+    for (NSString *mid in ids) {
+        NSValue *sv = stock[mid];
+        if (!sv) continue;
+        CC26Rect t = {};
+        [sv getValue:&t];
+        NSUInteger row = 0;
+        NSUInteger page = CC26PageForStockRow(breaks, t.r, &row);
+        if (row + t.h > kCC26Rows) { [stock removeObjectForKey:mid]; continue; }
+        CC26Rect e = {t.c, page * kCC26Rows + row, t.w, t.h};
+        [placed addObject:[NSValue value:&e withObjCType:@encode(CC26Rect)]];
+        CC26SetOrigin(mid, @[@(e.c), @(e.r)]);
+    }
+
+    NSUInteger perPage = CC26RowsPerPage(ov);
+    for (NSString *mid in ids) {
+        if (stock[mid]) continue;
+        CCUILayoutSize fs = {};
+        [sizes[mid] getValue:&fs];
+        NSUInteger w = fs.width, h = MIN(fs.height, perPage);
         BOOL found = NO;
-        for (NSUInteger page = 0; page < 8 && !found; page++) {
-            for (NSUInteger r = 0; r + h <= kCC26Rows && !found; r++) {
+        for (NSUInteger page = 0; page < 4 && !found; page++) {
+            for (NSUInteger r = 0; r + h <= perPage && !found; r++) {
                 for (NSUInteger c = 0; c + w <= kCC26Cols; c++) {
                     CC26Rect t = {c, page * kCC26Rows + r, w, h};
                     BOOL ok = YES;
@@ -3182,6 +3530,15 @@ static BOOL CC26ApplyStockLayout(UIViewController *ov) {
             }
         }
     }
+
+    for (NSString *mid in ids) {
+        CCUILayoutSize fs = {};
+        [sizes[mid] getValue:&fs];
+        NSUInteger bw = 1, bh = 1;
+        NSArray<NSNumber *> *base = gEditBaseSizes[mid];
+        if (base.count >= 2) { bw = base[0].unsignedIntegerValue; bh = base[1].unsignedIntegerValue; }
+        if (fs.width != bw || fs.height != bh) gEditSizes[mid] = @[@(fs.width), @(fs.height)];
+    }
     CC26SaveStore();
 
     for (NSString *mid in ids) {
@@ -3198,7 +3555,8 @@ static BOOL CC26ApplyStockLayout(UIViewController *ov) {
         CC26ApplyRadiusToModule(m);
         CC26RefreshPresentation(m, ov);
     }
-    os_log(OS_LOG_DEFAULT, "CC26 copied stock layout for %lu modules", (unsigned long)ids.count);
+    os_log(OS_LOG_DEFAULT, "CC26 copied stock layout: %lu modules, %lu from recorded stock rects",
+           (unsigned long)ids.count, (unsigned long)stock.count);
     return YES;
 }
 
