@@ -1,0 +1,10 @@
+/* ControlCenter26 tweak strings. Strings iOS already has come from its own tables. */
+"RECEIVING_ON" = "Receiving On";
+"UNAVAILABLE" = "Unavailable";
+"NO_NETWORKS" = "No networks found";
+"NO_PAIRED_DEVICES" = "No paired devices";
+"SETTINGS_FORMAT" = "%@ Settings…";
+"SEARCHING_NETWORKS" = "Searching for networks…";
+"BRIGHTNESS" = "Brightness";
+"CONTROL" = "Control";
+"RESET_LAYOUT" = "Reset Layout";

@@ -15,6 +15,26 @@ static inline BOOL CC26IsControlCenterClass(id object) {
 #import <MediaPlayer/MediaPlayer.h>
 #import <AVFoundation/AVFoundation.h>
 
+#import <substrate.h>
+#import "ApelinBootstrap.h"
+
+// Logos' %hook, written out: install a hook only when the class exists on this iOS version.
+static inline void CC26HookMessage(Class cls, SEL sel, IMP hook, IMP *orig) {
+    if (cls == Nil || class_getInstanceMethod(cls, sel) == NULL) return;
+    MSHookMessageEx(cls, sel, hook, orig);
+}
+
+// Localization: CC26SystemString looks a key up in an Apple bundle's table (the string iOS
+// itself shows), CC26LocalizedString in the tweak's own Localizable.strings; both fall back
+// to the English text given.
+NSString *CC26SystemString(NSString *bundlePath, NSString *table, NSString *key, NSString *fallback);
+NSString *CC26LocalizedString(NSString *key, NSString *fallback);
+#define CC26L(key, english) CC26LocalizedString(key, english)
+// Strings iOS's own Control Center shows (ConnectivityModule / MediaControls tables).
+#define CC26ConnStr(key, english) CC26SystemString(@"/System/Library/ControlCenter/Bundles/ConnectivityModule.bundle", @"Localizable", key, english)
+#define CC26MediaStr(key, english) CC26SystemString(@"/System/Library/PrivateFrameworks/MediaControls.framework", @"MediaControls", key, english)
+#define CC26InfoStr(bundle, english) CC26SystemString(@"/System/Library/ControlCenter/Bundles/" bundle, @"InfoPlist", @"CFBundleDisplayName", english)
+
 #pragma clang diagnostic ignored "-Wunused-function"
 #pragma clang diagnostic ignored "-Wunused-variable"
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"

@@ -9,6 +9,10 @@
 #include <notify.h>
 #include <mach-o/dyld.h>
 
+#import <substrate.h>
+@class CCAMediaPlayerView;
+static void CC26InstallHooks_CC26LIQ__ungrouped(void);
+
 static NSString * const kCC26LIQPrefsDomain       = @"dylv.liquidassprefs";
 static NSString * const kCC26LIQReloadNote        = @"dylv.liquidassprefs/Reload";
 static NSString * const kCC26LIQGroupName         = @"dylv.liquidglass.sharedGroup";
@@ -106,10 +110,8 @@ static BOOL CC26LIQProbeLiquidass(void) {
     }
 
     NSFileManager *fm = [NSFileManager defaultManager];
-    NSArray<NSString *> *roots = @[
-        @"/var/jb/Library/MobileSubstrate/DynamicLibraries",
-        @"/Library/MobileSubstrate/DynamicLibraries",
-    ];
+    NSString *tweakDir = ApelinBootstrapPath(@"/Library/MobileSubstrate/DynamicLibraries");
+    NSArray<NSString *> *roots = tweakDir ? @[ tweakDir ] : @[];
     for (NSString *root in roots) {
         NSArray<NSString *> *files = [fm contentsOfDirectoryAtPath:root error:nil];
         for (NSString *file in files) {
@@ -330,9 +332,9 @@ static void CC26LIQRemoveAllGlass(void) {
     sCC26LIQActiveFilterType = nil;
 }
 
-%hook CCAMediaPlayerView
-- (void)layoutSubviews {
-    %orig;
+static void (*CC26Orig_CCAMediaPlayerView_layoutSubviews)(CCAMediaPlayerView *, SEL);
+static void CC26Hook_CCAMediaPlayerView_layoutSubviews(CCAMediaPlayerView *self, SEL _cmd) {
+    CC26Orig_CCAMediaPlayerView_layoutSubviews(self, _cmd);
 
     if (!CC26LIQShouldGlass()) {
         CC26LIQRestoreBlur(self);
@@ -353,7 +355,6 @@ static void CC26LIQRemoveAllGlass(void) {
         } @catch (...) {}
     }
 }
-%end
 
 static void CC26LIQReapplyAll(void) {
     UIViewController *overlay =
@@ -398,7 +399,8 @@ static void CC26LIQPrefsReloadCallback(CFNotificationCenterRef center,
     });
 }
 
-%ctor {
+__attribute__((constructor)) static void CC26Ctor_CC26LIQ(void) {
+    CC26InstallHooks_CC26LIQ__ungrouped();
     @autoreleasepool {
         CC26LIQLog("CC26LIQ loaded");
 
@@ -412,4 +414,8 @@ static void CC26LIQPrefsReloadCallback(CFNotificationCenterRef center,
 
         CC26LIQScheduleReapply();
     }
+}
+
+static void CC26InstallHooks_CC26LIQ__ungrouped(void) {
+    CC26HookMessage(objc_getClass("CCAMediaPlayerView"), @selector(layoutSubviews), (IMP)CC26Hook_CCAMediaPlayerView_layoutSubviews, (IMP *)&CC26Orig_CCAMediaPlayerView_layoutSubviews);
 }

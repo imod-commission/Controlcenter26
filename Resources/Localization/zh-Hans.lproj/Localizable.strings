@@ -1,0 +1,10 @@
+/* ControlCenter26 tweak strings. Strings iOS already has come from its own tables. */
+"RECEIVING_ON" = "接收已打开";
+"UNAVAILABLE" = "不可用";
+"NO_NETWORKS" = "未找到网络";
+"NO_PAIRED_DEVICES" = "没有已配对的设备";
+"SETTINGS_FORMAT" = "“%@”设置…";
+"SEARCHING_NETWORKS" = "正在搜索网络…";
+"BRIGHTNESS" = "亮度";
+"CONTROL" = "控制";
+"RESET_LAYOUT" = "重置布局";

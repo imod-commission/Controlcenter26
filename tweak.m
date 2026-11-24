@@ -1,4 +1,22 @@
 #import "CC26.h"
+#import <os/log.h>
+
+#import <substrate.h>
+@class CALayer;
+@class CCUIConnectivityModuleViewController;
+@class CCUIContentModuleContainerView;
+@class CCUIModularControlCenterOverlayViewController;
+@class CCUIModuleCollectionView;
+@class CCUISliderModuleViewController;
+@class MRUArtworkView;
+@class MRUNowPlayingHeaderView;
+@class MRUNowPlayingLabelView;
+@class MRUNowPlayingTransportControlsView;
+@class MRUNowPlayingView;
+@class MRUTransportButton;
+@class MTMaterialLayer;
+@class UIViewController;
+static void CC26InstallHooks_tweak__ungrouped(void);
 BOOL gPagerScrubbing = NO;
 
 // Real fix for the "semi square" 2x2 modules: UIKit/CoreAnimation draw the radius that is
@@ -22,9 +40,9 @@ static BOOL CC26LayerInSquareModule(CALayer *layer, CGFloat *outRadius) {
     return NO;
 }
 
-%hook CALayer
-- (CGFloat)cornerRadius {
-    CGFloat radius = %orig;
+static CGFloat (*CC26Orig_CALayer_cornerRadius)(CALayer *, SEL);
+static CGFloat CC26Hook_CALayer_cornerRadius(CALayer *self, SEL _cmd) {
+    CGFloat radius = CC26Orig_CALayer_cornerRadius(self, _cmd);
     if (!gEnabled) return radius;   // this getter runs for every CALayer in SpringBoard, not just ours: bail out first
     static Class buttonModuleViewClass;
     static dispatch_once_t buttonModuleOnce;
@@ -34,15 +52,13 @@ static BOOL CC26LayerInSquareModule(CALayer *layer, CGFloat *outRadius) {
     }
     return radius;
 }
-%end
 
-%hook CALayer
-- (void)setCornerRadius:(CGFloat)radius {
+static void (*CC26Orig_CALayer_setCornerRadius_)(CALayer *, SEL, CGFloat);
+static void CC26Hook_CALayer_setCornerRadius_(CALayer *self, SEL _cmd, CGFloat radius) {
     CGFloat squared = 0.0;
     if (gEnabled && radius > 12.0 && CC26LayerInSquareModule(self, &squared)) radius = squared;
-    %orig(radius);
+    CC26Orig_CALayer_setCornerRadius_(self, _cmd, radius);
 }
-%end
 
 // while the Control Center opens the stock code ANIMATES cornerRadius with explicit values
 // (that is the original round corner you could see at the start): rewrite those values too
@@ -62,8 +78,8 @@ static BOOL CC26LayerRadiusByAncestry(CALayer *layer, CGFloat *outRadius) {
     return NO;
 }
 
-%hook CALayer
-- (void)addAnimation:(CAAnimation *)anim forKey:(NSString *)key {
+static void (*CC26Orig_CALayer_addAnimation_forKey_)(CALayer *, SEL, CAAnimation *, NSString *);
+static void CC26Hook_CALayer_addAnimation_forKey_(CALayer *self, SEL _cmd, CAAnimation * anim, NSString * key) {
     if (gEnabled && [anim isKindOfClass:CABasicAnimation.class] &&
         [((CABasicAnimation *)anim).keyPath isEqualToString:@"cornerRadius"]) {
         CGFloat squared = 0.0;
@@ -75,29 +91,28 @@ static BOOL CC26LayerRadiusByAncestry(CALayer *layer, CGFloat *outRadius) {
             anim = fixed;
         }
     }
-    %orig(anim, key);
+    CC26Orig_CALayer_addAnimation_forKey_(self, _cmd, anim, key);
 }
-%end
 
 // the layer can get its size AFTER its radius was written: square it the moment it gets a size
-%hook CALayer
-- (void)setBounds:(CGRect)bounds {
-    %orig(bounds);
+static void (*CC26Orig_CALayer_setBounds_)(CALayer *, SEL, CGRect);
+static void CC26Hook_CALayer_setBounds_(CALayer *self, SEL _cmd, CGRect bounds) {
+    CC26Orig_CALayer_setBounds_(self, _cmd, bounds);
     CGFloat m = MIN(bounds.size.width, bounds.size.height);
     if (!gEnabled || m < 130.0 || m > 200.0 || fabs(bounds.size.width - bounds.size.height) >= 14.0) return;
     CGFloat squared = 0.0;
     if (self.cornerRadius > 12.0 && CC26LayerInSquareModule(self, &squared)) self.cornerRadius = squared;
 }
-%end
 
-%hook MTMaterialLayer
-- (void)setCornerRadius:(CGFloat)radius {
+static void (*CC26Orig_MTMaterialLayer_setCornerRadius_)(MTMaterialLayer *, SEL, CGFloat);
+static void CC26Hook_MTMaterialLayer_setCornerRadius_(MTMaterialLayer *self, SEL _cmd, CGFloat radius) {
     CGFloat squared = 0.0;
     if (gEnabled && radius > 12.0 && CC26LayerInSquareModule(self, &squared)) radius = squared;
-    %orig(radius);
+    CC26Orig_MTMaterialLayer_setCornerRadius_(self, _cmd, radius);
 }
-- (CGFloat)cornerRadius {
-    CGFloat radius = %orig;
+static CGFloat (*CC26Orig_MTMaterialLayer_cornerRadius)(MTMaterialLayer *, SEL);
+static CGFloat CC26Hook_MTMaterialLayer_cornerRadius(MTMaterialLayer *self, SEL _cmd) {
+    CGFloat radius = CC26Orig_MTMaterialLayer_cornerRadius(self, _cmd);
     if (!gEnabled) return radius;   // MTMaterialLayer is the material/blur layer for the WHOLE OS
                                      // (icons, folders, widgets, status bar, app switcher...), so this
                                      // getter fires constantly outside Control Center too: bail out first
@@ -107,7 +122,6 @@ static BOOL CC26LayerRadiusByAncestry(CALayer *layer, CGFloat *outRadius) {
     }
     return radius;
 }
-%end
 
 static void CC26SquareCornersWalk(UIView *v, CGSize size, CGFloat r, int depth) {
     if (depth > 4) return;
@@ -176,17 +190,17 @@ static void CC26SquareCorners(UIView *collection) {
 @interface CCUIContentModuleContainerView : UIView @end
 
 // square the module on its very first layout / when it enters the window, before it is drawn
-%hook CCUIContentModuleContainerView
-- (void)layoutSubviews {
-    %orig;
+static void (*CC26Orig_CCUIContentModuleContainerView_layoutSubviews)(CCUIContentModuleContainerView *, SEL);
+static void CC26Hook_CCUIContentModuleContainerView_layoutSubviews(CCUIContentModuleContainerView *self, SEL _cmd) {
+    CC26Orig_CCUIContentModuleContainerView_layoutSubviews(self, _cmd);
     CC26SquareCornersForContainer((UIView *)self);
     if (gCCAModuleExpanded) CC26StripExpandedBackground((UIView *)self);
 }
-- (void)didMoveToWindow {
-    %orig;
+static void (*CC26Orig_CCUIContentModuleContainerView_didMoveToWindow)(CCUIContentModuleContainerView *, SEL);
+static void CC26Hook_CCUIContentModuleContainerView_didMoveToWindow(CCUIContentModuleContainerView *self, SEL _cmd) {
+    CC26Orig_CCUIContentModuleContainerView_didMoveToWindow(self, _cmd);
     CC26SquareCornersForContainer((UIView *)self);
 }
-%end
 
 // ===== CONTROL CENTER SIZE (same mechanism and ratios as CCAster) =====
 // CCUILayoutOptions holds the real module cell size and the gap between modules; both are scaled
@@ -239,15 +253,16 @@ static void CC26CenterModules(UIView *collection) {
     for (UIView *m in mods) m.center = CGPointMake(m.center.x + dx, m.center.y);
 }
 
-%hook CCUIModuleCollectionView
-- (instancetype)initWithFrame:(CGRect)frame layoutOptions:(id)layoutOptions {
+static id (*CC26Orig_CCUIModuleCollectionView_initWithFrame_layoutOptions_)(__attribute__((ns_consumed)) CCUIModuleCollectionView *, SEL, CGRect, id) __attribute__((ns_returns_retained));
+static id CC26Hook_CCUIModuleCollectionView_initWithFrame_layoutOptions_(__attribute__((ns_consumed)) CCUIModuleCollectionView *self, SEL _cmd, CGRect frame, id layoutOptions) __attribute__((ns_returns_retained)) {
     CC26ApplyCompactGrid(layoutOptions);
-    id result = %orig;
+    id result = CC26Orig_CCUIModuleCollectionView_initWithFrame_layoutOptions_(self, _cmd, frame, layoutOptions);
     @try { CC26ApplyCompactGrid([(id)result valueForKey:@"layoutOptions"]); } @catch (__unused NSException *e) {}
     return result;
 }
-- (void)didMoveToWindow {
-    %orig;
+static void (*CC26Orig_CCUIModuleCollectionView_didMoveToWindow)(CCUIModuleCollectionView *, SEL);
+static void CC26Hook_CCUIModuleCollectionView_didMoveToWindow(CCUIModuleCollectionView *self, SEL _cmd) {
+    CC26Orig_CCUIModuleCollectionView_didMoveToWindow(self, _cmd);
     if (!gEnabled) return;
     if (self.window) {
         [CC26.shared installMediaPlayerOnCollectionView:(UIScrollView *)self];
@@ -255,17 +270,18 @@ static void CC26CenterModules(UIView *collection) {
     }
 }
 
-- (void)layoutSubviews {
+static void (*CC26Orig_CCUIModuleCollectionView_layoutSubviews)(CCUIModuleCollectionView *, SEL);
+static void CC26Hook_CCUIModuleCollectionView_layoutSubviews(CCUIModuleCollectionView *self, SEL _cmd) {
     static void *kCC26InLayoutKey = &kCC26InLayoutKey;
 
     if (objc_getAssociatedObject(self, kCC26InLayoutKey)) {
-        %orig;
+        CC26Orig_CCUIModuleCollectionView_layoutSubviews(self, _cmd);
         return;
     }
 
     objc_setAssociatedObject(self, kCC26InLayoutKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 
-    %orig;
+    CC26Orig_CCUIModuleCollectionView_layoutSubviews(self, _cmd);
     if (!gEnabled) {
         objc_setAssociatedObject(self, kCC26InLayoutKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         return;
@@ -314,14 +330,13 @@ static void CC26CenterModules(UIView *collection) {
 
     objc_setAssociatedObject(self, kCC26InLayoutKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
-%end
 
 @interface CCUIConnectivityModuleViewController : UIViewController @end
 
 // Long press: make the expanded connectivity module tall enough for the Connectivity page layout.
-%hook CCUIConnectivityModuleViewController
-- (CGFloat)preferredExpandedContentHeight {
-    CGFloat original = %orig;
+static CGFloat (*CC26Orig_CCUIConnectivityModuleViewController_preferredExpandedContentHeight)(CCUIConnectivityModuleViewController *, SEL);
+static CGFloat CC26Hook_CCUIConnectivityModuleViewController_preferredExpandedContentHeight(CCUIConnectivityModuleViewController *self, SEL _cmd) {
+    CGFloat original = CC26Orig_CCUIConnectivityModuleViewController_preferredExpandedContentHeight(self, _cmd);
     if (!gEnabled) return original;
     UIViewController *controller = (UIViewController *)(id)self;
     CGRect grid = CC26VisibleModuleBounds(CC26OverlayForView(controller.view));
@@ -331,10 +346,9 @@ static void CC26CenterModules(UIView *collection) {
     CGFloat wanted = CC26ConnectivityExpandedHeightForWidth(width);
     return MAX(original, MIN(wanted, floor(screen.height * 0.86)));
 }
-%end
 
-%hook CCUIModularControlCenterOverlayViewController
-- (void)moduleCollectionViewController:(id)collection willOpenExpandedModule:(id)module {
+static void (*CC26Orig_CCUIModularControlCenterOverlayViewController_moduleCollectionViewController_willOpenExpandedModule_)(CCUIModularControlCenterOverlayViewController *, SEL, id, id);
+static void CC26Hook_CCUIModularControlCenterOverlayViewController_moduleCollectionViewController_willOpenExpandedModule_(CCUIModularControlCenterOverlayViewController *self, SEL _cmd, id collection, id module) {
     gCCAModuleExpanded = YES;
     UIViewController *overlay = (UIViewController *)(id)self;
     UIView *indicator = [overlay.view viewWithTag:kPageIndicatorTag];
@@ -343,12 +357,13 @@ static void CC26CenterModules(UIView *collection) {
     } completion:^(BOOL finished) {
         indicator.hidden = YES;
     }];
-    %orig;
+    CC26Orig_CCUIModularControlCenterOverlayViewController_moduleCollectionViewController_willOpenExpandedModule_(self, _cmd, collection, module);
     (void)collection; (void)module;
 }
 
-- (void)moduleCollectionViewController:(id)collection didCloseExpandedModule:(id)module {
-    %orig;
+static void (*CC26Orig_CCUIModularControlCenterOverlayViewController_moduleCollectionViewController_didCloseExpandedModule_)(CCUIModularControlCenterOverlayViewController *, SEL, id, id);
+static void CC26Hook_CCUIModularControlCenterOverlayViewController_moduleCollectionViewController_didCloseExpandedModule_(CCUIModularControlCenterOverlayViewController *self, SEL _cmd, id collection, id module) {
+    CC26Orig_CCUIModularControlCenterOverlayViewController_moduleCollectionViewController_didCloseExpandedModule_(self, _cmd, collection, module);
     gCCAModuleExpanded = NO;
     UIViewController *overlay = (UIViewController *)(id)self;
     CC26DismissEmbeddedConnectivity(overlay);
@@ -366,8 +381,9 @@ static void CC26CenterModules(UIView *collection) {
     (void)collection; (void)module;
 }
 
-- (void)setPresentationState:(NSInteger)state {
-    %orig;
+static void (*CC26Orig_CCUIModularControlCenterOverlayViewController_setPresentationState_)(CCUIModularControlCenterOverlayViewController *, SEL, NSInteger);
+static void CC26Hook_CCUIModularControlCenterOverlayViewController_setPresentationState_(CCUIModularControlCenterOverlayViewController *self, SEL _cmd, NSInteger state) {
+    CC26Orig_CCUIModularControlCenterOverlayViewController_setPresentationState_(self, _cmd, state);
     UIViewController *overlay = (UIViewController *)(id)self;
     if (!overlay.view) return;
 
@@ -437,15 +453,16 @@ static void CC26CenterModules(UIView *collection) {
     }
 }
 
-- (void)viewDidLayoutSubviews {
+static void (*CC26Orig_CCUIModularControlCenterOverlayViewController_viewDidLayoutSubviews)(CCUIModularControlCenterOverlayViewController *, SEL);
+static void CC26Hook_CCUIModularControlCenterOverlayViewController_viewDidLayoutSubviews(CCUIModularControlCenterOverlayViewController *self, SEL _cmd) {
     static void *kCC26InOverlayLayoutKey = &kCC26InOverlayLayoutKey;
     if (objc_getAssociatedObject(self, kCC26InOverlayLayoutKey)) {
-        %orig;
+        CC26Orig_CCUIModularControlCenterOverlayViewController_viewDidLayoutSubviews(self, _cmd);
         return;
     }
     objc_setAssociatedObject(self, kCC26InOverlayLayoutKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 
-    %orig;
+    CC26Orig_CCUIModularControlCenterOverlayViewController_viewDidLayoutSubviews(self, _cmd);
     if (gEnabled) {
         UIViewController *overlay = (UIViewController *)(id)self;
         [CC26.shared layoutPageIndicatorForOverlay:overlay];
@@ -456,11 +473,10 @@ static void CC26CenterModules(UIView *collection) {
 
     objc_setAssociatedObject(self, kCC26InOverlayLayoutKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
-%end
 
-%hook MRUNowPlayingView
-- (void)layoutSubviews {
-    %orig;
+static void (*CC26Orig_MRUNowPlayingView_layoutSubviews)(MRUNowPlayingView *, SEL);
+static void CC26Hook_MRUNowPlayingView_layoutSubviews(MRUNowPlayingView *self, SEL _cmd) {
+    CC26Orig_MRUNowPlayingView_layoutSubviews(self, _cmd);
     if (!gEnabled) return;
     CC26ConfigureMedia((UIView *)(id)self);
     CC26EmbedExpandedMediaIfNeeded((UIView *)(id)self);
@@ -469,11 +485,10 @@ static void CC26CenterModules(UIView *collection) {
     CC26SquareCornersForContainer(moduleContainer);
     dispatch_async(dispatch_get_main_queue(), ^{ CC26SquareCornersForContainer(moduleContainer); });
 }
-%end
 
-%hook MRUArtworkView
-- (void)layoutSubviews {
-    %orig;
+static void (*CC26Orig_MRUArtworkView_layoutSubviews)(MRUArtworkView *, SEL);
+static void CC26Hook_MRUArtworkView_layoutSubviews(MRUArtworkView *self, SEL _cmd) {
+    CC26Orig_MRUArtworkView_layoutSubviews(self, _cmd);
     if (!gEnabled) return;
     UIView *view = (UIView *)(id)self;
     if (!CC26MediaMode(view)) return;
@@ -489,11 +504,10 @@ static void CC26CenterModules(UIView *collection) {
     NSArray *filters = CC26MediaMaterialFilters(view);
     if (backing && filters.count) { backing.backgroundColor = UIColor.whiteColor; backing.layer.filters = filters; }
 }
-%end
 
-%hook MRUNowPlayingHeaderView
-- (void)layoutSubviews {
-    %orig;
+static void (*CC26Orig_MRUNowPlayingHeaderView_layoutSubviews)(MRUNowPlayingHeaderView *, SEL);
+static void CC26Hook_MRUNowPlayingHeaderView_layoutSubviews(MRUNowPlayingHeaderView *self, SEL _cmd) {
+    CC26Orig_MRUNowPlayingHeaderView_layoutSubviews(self, _cmd);
     if (!gEnabled) return;
     UIView *view = (UIView *)(id)self;
     NSString *mode = CC26MediaMode(view);
@@ -558,11 +572,10 @@ static void CC26CenterModules(UIView *collection) {
         }
     }];
 }
-%end
 
-%hook MRUNowPlayingLabelView
-- (void)layoutSubviews {
-    %orig;
+static void (*CC26Orig_MRUNowPlayingLabelView_layoutSubviews)(MRUNowPlayingLabelView *, SEL);
+static void CC26Hook_MRUNowPlayingLabelView_layoutSubviews(MRUNowPlayingLabelView *self, SEL _cmd) {
+    CC26Orig_MRUNowPlayingLabelView_layoutSubviews(self, _cmd);
     if (!gEnabled) return;
 
     UIView *view = (UIView *)self;
@@ -632,19 +645,17 @@ static void CC26CenterModules(UIView *collection) {
         }
     }
 }
-%end
 
-%hook MRUTransportButton
-- (void)layoutSubviews {
-    %orig;
+static void (*CC26Orig_MRUTransportButton_layoutSubviews)(MRUTransportButton *, SEL);
+static void CC26Hook_MRUTransportButton_layoutSubviews(MRUTransportButton *self, SEL _cmd) {
+    CC26Orig_MRUTransportButton_layoutSubviews(self, _cmd);
     if (!gEnabled) return;
     CC26ResizeMediaRoutingGlyph((UIView *)(id)self);
 }
-%end
 
-%hook MRUNowPlayingTransportControlsView
-- (void)layoutSubviews {
-    %orig;
+static void (*CC26Orig_MRUNowPlayingTransportControlsView_layoutSubviews)(MRUNowPlayingTransportControlsView *, SEL);
+static void CC26Hook_MRUNowPlayingTransportControlsView_layoutSubviews(MRUNowPlayingTransportControlsView *self, SEL _cmd) {
+    CC26Orig_MRUNowPlayingTransportControlsView_layoutSubviews(self, _cmd);
     if (!gEnabled) return;
     UIView *view = (UIView *)(id)self;
     NSString *mode = CC26MediaMode(view);
@@ -668,29 +679,29 @@ static void CC26CenterModules(UIView *collection) {
     CC26ViewIvar(self, "_leadingButton").hidden = YES;
     CC26ViewIvar(self, "_routingButton").hidden = YES;
 }
-%end
 
-%hook UIViewController
-- (void)viewDidAppear:(BOOL)animated {
-    %orig;
+static void (*CC26Orig_UIViewController_viewDidAppear_)(UIViewController *, SEL, BOOL);
+static void CC26Hook_UIViewController_viewDidAppear_(UIViewController *self, SEL _cmd, BOOL animated) {
+    CC26Orig_UIViewController_viewDidAppear_(self, _cmd, animated);
     if (!CC26IsControlCenterClass(self)) return;
     if (gEnabled && [NSStringFromClass(self.class) containsString:@"ControlCenterOverlayViewController"]) {
         [CC26.shared installOnOverlay:(UIViewController *)self];
     }
 }
-- (void)viewDidLayoutSubviews {
+static void (*CC26Orig_UIViewController_viewDidLayoutSubviews)(UIViewController *, SEL);
+static void CC26Hook_UIViewController_viewDidLayoutSubviews(UIViewController *self, SEL _cmd) {
     if (!CC26IsControlCenterClass(self)) {
-        %orig;
+        CC26Orig_UIViewController_viewDidLayoutSubviews(self, _cmd);
         return;
     }
     static void *kCC26InVCLayoutKey = &kCC26InVCLayoutKey;
     if (objc_getAssociatedObject(self, kCC26InVCLayoutKey)) {
-        %orig;
+        CC26Orig_UIViewController_viewDidLayoutSubviews(self, _cmd);
         return;
     }
     objc_setAssociatedObject(self, kCC26InVCLayoutKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 
-    %orig;
+    CC26Orig_UIViewController_viewDidLayoutSubviews(self, _cmd);
     if (gEnabled && [NSStringFromClass(self.class) containsString:@"ControlCenterOverlayViewController"]) {
         [CC26.shared updateQuickAccessButtonsForOverlay:(UIViewController *)self];
         [CC26.shared layoutPageIndicatorForOverlay:(UIViewController *)self];
@@ -704,11 +715,10 @@ static void CC26CenterModules(UIView *collection) {
 
     objc_setAssociatedObject(self, kCC26InVCLayoutKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
-%end
 
-%hook CCUISliderModuleViewController
-- (void)viewDidLayoutSubviews {
-    %orig;
+static void (*CC26Orig_CCUISliderModuleViewController_viewDidLayoutSubviews)(CCUISliderModuleViewController *, SEL);
+static void CC26Hook_CCUISliderModuleViewController_viewDidLayoutSubviews(CCUISliderModuleViewController *self, SEL _cmd) {
+    CC26Orig_CCUISliderModuleViewController_viewDidLayoutSubviews(self, _cmd);
     if (!gEnabled) return;
 
     UIViewController *vc = (UIViewController *)self;
@@ -737,7 +747,6 @@ static void CC26CenterModules(UIView *collection) {
         }
     }
 }
-%end
 
 static void PrefsChanged(__unused CFNotificationCenterRef center, __unused void *observer, __unused CFStringRef name, __unused const void *object, __unused CFDictionaryRef userInfo) {
     LoadPrefs();
@@ -747,12 +756,42 @@ static void PrefsChanged(__unused CFNotificationCenterRef center, __unused void 
     });
 }
 
-%ctor {
+__attribute__((constructor)) static void CC26Ctor_tweak(void) {
     @autoreleasepool {
+        // Apelin's confirm_loaded looks for this marker under the package id's subsystem.
+        os_log(os_log_create(APELIN_PACKAGE_ID, "tweak"), "ApelinLoaded %{public}s in %{public}s", APELIN_BUILD_ID, getprogname());
         LoadPrefs();
-        %init(_ungrouped);
+        CC26InstallHooks_tweak__ungrouped();
         CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL, PrefsChanged,
                                         (__bridge CFStringRef)kReloadNotification, NULL,
                                         CFNotificationSuspensionBehaviorDeliverImmediately);
     }
+}
+
+static void CC26InstallHooks_tweak__ungrouped(void) {
+    CC26HookMessage(objc_getClass("CALayer"), @selector(cornerRadius), (IMP)CC26Hook_CALayer_cornerRadius, (IMP *)&CC26Orig_CALayer_cornerRadius);
+    CC26HookMessage(objc_getClass("CALayer"), @selector(setCornerRadius:), (IMP)CC26Hook_CALayer_setCornerRadius_, (IMP *)&CC26Orig_CALayer_setCornerRadius_);
+    CC26HookMessage(objc_getClass("CALayer"), @selector(addAnimation:forKey:), (IMP)CC26Hook_CALayer_addAnimation_forKey_, (IMP *)&CC26Orig_CALayer_addAnimation_forKey_);
+    CC26HookMessage(objc_getClass("CALayer"), @selector(setBounds:), (IMP)CC26Hook_CALayer_setBounds_, (IMP *)&CC26Orig_CALayer_setBounds_);
+    CC26HookMessage(objc_getClass("MTMaterialLayer"), @selector(setCornerRadius:), (IMP)CC26Hook_MTMaterialLayer_setCornerRadius_, (IMP *)&CC26Orig_MTMaterialLayer_setCornerRadius_);
+    CC26HookMessage(objc_getClass("MTMaterialLayer"), @selector(cornerRadius), (IMP)CC26Hook_MTMaterialLayer_cornerRadius, (IMP *)&CC26Orig_MTMaterialLayer_cornerRadius);
+    CC26HookMessage(objc_getClass("CCUIContentModuleContainerView"), @selector(layoutSubviews), (IMP)CC26Hook_CCUIContentModuleContainerView_layoutSubviews, (IMP *)&CC26Orig_CCUIContentModuleContainerView_layoutSubviews);
+    CC26HookMessage(objc_getClass("CCUIContentModuleContainerView"), @selector(didMoveToWindow), (IMP)CC26Hook_CCUIContentModuleContainerView_didMoveToWindow, (IMP *)&CC26Orig_CCUIContentModuleContainerView_didMoveToWindow);
+    CC26HookMessage(objc_getClass("CCUIModuleCollectionView"), @selector(initWithFrame:layoutOptions:), (IMP)CC26Hook_CCUIModuleCollectionView_initWithFrame_layoutOptions_, (IMP *)&CC26Orig_CCUIModuleCollectionView_initWithFrame_layoutOptions_);
+    CC26HookMessage(objc_getClass("CCUIModuleCollectionView"), @selector(didMoveToWindow), (IMP)CC26Hook_CCUIModuleCollectionView_didMoveToWindow, (IMP *)&CC26Orig_CCUIModuleCollectionView_didMoveToWindow);
+    CC26HookMessage(objc_getClass("CCUIModuleCollectionView"), @selector(layoutSubviews), (IMP)CC26Hook_CCUIModuleCollectionView_layoutSubviews, (IMP *)&CC26Orig_CCUIModuleCollectionView_layoutSubviews);
+    CC26HookMessage(objc_getClass("CCUIConnectivityModuleViewController"), @selector(preferredExpandedContentHeight), (IMP)CC26Hook_CCUIConnectivityModuleViewController_preferredExpandedContentHeight, (IMP *)&CC26Orig_CCUIConnectivityModuleViewController_preferredExpandedContentHeight);
+    CC26HookMessage(objc_getClass("CCUIModularControlCenterOverlayViewController"), @selector(moduleCollectionViewController:willOpenExpandedModule:), (IMP)CC26Hook_CCUIModularControlCenterOverlayViewController_moduleCollectionViewController_willOpenExpandedModule_, (IMP *)&CC26Orig_CCUIModularControlCenterOverlayViewController_moduleCollectionViewController_willOpenExpandedModule_);
+    CC26HookMessage(objc_getClass("CCUIModularControlCenterOverlayViewController"), @selector(moduleCollectionViewController:didCloseExpandedModule:), (IMP)CC26Hook_CCUIModularControlCenterOverlayViewController_moduleCollectionViewController_didCloseExpandedModule_, (IMP *)&CC26Orig_CCUIModularControlCenterOverlayViewController_moduleCollectionViewController_didCloseExpandedModule_);
+    CC26HookMessage(objc_getClass("CCUIModularControlCenterOverlayViewController"), @selector(setPresentationState:), (IMP)CC26Hook_CCUIModularControlCenterOverlayViewController_setPresentationState_, (IMP *)&CC26Orig_CCUIModularControlCenterOverlayViewController_setPresentationState_);
+    CC26HookMessage(objc_getClass("CCUIModularControlCenterOverlayViewController"), @selector(viewDidLayoutSubviews), (IMP)CC26Hook_CCUIModularControlCenterOverlayViewController_viewDidLayoutSubviews, (IMP *)&CC26Orig_CCUIModularControlCenterOverlayViewController_viewDidLayoutSubviews);
+    CC26HookMessage(objc_getClass("MRUNowPlayingView"), @selector(layoutSubviews), (IMP)CC26Hook_MRUNowPlayingView_layoutSubviews, (IMP *)&CC26Orig_MRUNowPlayingView_layoutSubviews);
+    CC26HookMessage(objc_getClass("MRUArtworkView"), @selector(layoutSubviews), (IMP)CC26Hook_MRUArtworkView_layoutSubviews, (IMP *)&CC26Orig_MRUArtworkView_layoutSubviews);
+    CC26HookMessage(objc_getClass("MRUNowPlayingHeaderView"), @selector(layoutSubviews), (IMP)CC26Hook_MRUNowPlayingHeaderView_layoutSubviews, (IMP *)&CC26Orig_MRUNowPlayingHeaderView_layoutSubviews);
+    CC26HookMessage(objc_getClass("MRUNowPlayingLabelView"), @selector(layoutSubviews), (IMP)CC26Hook_MRUNowPlayingLabelView_layoutSubviews, (IMP *)&CC26Orig_MRUNowPlayingLabelView_layoutSubviews);
+    CC26HookMessage(objc_getClass("MRUTransportButton"), @selector(layoutSubviews), (IMP)CC26Hook_MRUTransportButton_layoutSubviews, (IMP *)&CC26Orig_MRUTransportButton_layoutSubviews);
+    CC26HookMessage(objc_getClass("MRUNowPlayingTransportControlsView"), @selector(layoutSubviews), (IMP)CC26Hook_MRUNowPlayingTransportControlsView_layoutSubviews, (IMP *)&CC26Orig_MRUNowPlayingTransportControlsView_layoutSubviews);
+    CC26HookMessage(objc_getClass("UIViewController"), @selector(viewDidAppear:), (IMP)CC26Hook_UIViewController_viewDidAppear_, (IMP *)&CC26Orig_UIViewController_viewDidAppear_);
+    CC26HookMessage(objc_getClass("UIViewController"), @selector(viewDidLayoutSubviews), (IMP)CC26Hook_UIViewController_viewDidLayoutSubviews, (IMP *)&CC26Orig_UIViewController_viewDidLayoutSubviews);
+    CC26HookMessage(objc_getClass("CCUISliderModuleViewController"), @selector(viewDidLayoutSubviews), (IMP)CC26Hook_CCUISliderModuleViewController_viewDidLayoutSubviews, (IMP *)&CC26Orig_CCUISliderModuleViewController_viewDidLayoutSubviews);
 }

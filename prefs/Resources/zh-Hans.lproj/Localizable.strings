@@ -1,0 +1,17 @@
+/* ControlCenter26 preferences. Keys are Root.plist's English text; "General" comes from Settings itself. */
+"General" = "通用";
+"Enabled" = "启用";
+"Quick Access Buttons" = "快捷访问按钮";
+"Haptics" = "触感反馈";
+"Appearance" = "外观";
+"Connectivity Page" = "连接页面";
+"Paging" = "分页";
+"Enable Paging" = "启用分页";
+"CC26Anim" = "CC26Anim";
+"Editing" = "编辑";
+"CC26Edit (EXPERIMENTAL)" = "CC26Edit（实验性）";
+"Actions" = "操作";
+"Respring" = "重新启动 SpringBoard";
+"CC26Anim gives you better animation when holding down the pager indicator and better animation in edit mode, disable if you're experiencing bugs but you will lose holding down functionality when doing so." = "CC26Anim 可改善长按页面指示器时以及编辑模式中的动画。如遇到问题可将其关闭，但关闭后将无法使用长按功能。";
+"lets you edit the Control Center module by resizing it, or repositioning module, thats it. It may be unstable.\n\nFYI: if you have home buttoned iphone, make sure you have more than 10 control center module" = "可调整控制中心模块的大小或重新排列模块。可能不稳定。\n\n提示：如果你的 iPhone 有主屏幕按钮，请确保控制中心模块多于 10 个。";
+"Made by Lionel and Pala\n\nBased on CCock18 by pawxed (Max)" = "由 Lionel 和 Pala 制作\n\n基于 pawxed（Max）的 CCock18";

@@ -1,0 +1,10 @@
+/* ControlCenter26 tweak strings. Strings iOS already has come from its own tables. */
+"RECEIVING_ON" = "受信オン";
+"UNAVAILABLE" = "利用不可";
+"NO_NETWORKS" = "ネットワークが見つかりません";
+"NO_PAIRED_DEVICES" = "ペアリングされたデバイスはありません";
+"SETTINGS_FORMAT" = "%@設定…";
+"SEARCHING_NETWORKS" = "ネットワークを検索中…";
+"BRIGHTNESS" = "明るさ";
+"CONTROL" = "コントロール";
+"RESET_LAYOUT" = "レイアウトをリセット";

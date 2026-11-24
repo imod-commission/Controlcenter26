@@ -1,8 +1,11 @@
 #import "CC26.h"
 
+#import <substrate.h>
+@class CCUIBaseSliderView;
+static void CC26InstallHooks_CC26Design__ungrouped(void);
+
 static const NSInteger CC26DesignTagSliderGlyph = 18003;
 
-%hook CCUIBaseSliderView
 
 static NSString *CC26DesignModuleIdentifier(UIResponder *responder) {
     UIResponder *current = responder;
@@ -89,24 +92,35 @@ static void CC26DesignColorSliderGlyph(UIView *slider, float value, BOOL animate
     [slider bringSubviewToFront:glyph];
 }
 
-- (void)setValue:(float)value {
-    %orig;
+static void (*CC26Orig_CCUIBaseSliderView_setValue_)(CCUIBaseSliderView *, SEL, float);
+static void CC26Hook_CCUIBaseSliderView_setValue_(CCUIBaseSliderView *self, SEL _cmd, float value) {
+    CC26Orig_CCUIBaseSliderView_setValue_(self, _cmd, value);
     if (!gEnabled) return;
     CC26DesignColorSliderGlyph((UIView *)(id)self, value, YES);
 }
 
-- (void)layoutSubviews {
-    %orig;
+static void (*CC26Orig_CCUIBaseSliderView_layoutSubviews)(CCUIBaseSliderView *, SEL);
+static void CC26Hook_CCUIBaseSliderView_layoutSubviews(CCUIBaseSliderView *self, SEL _cmd) {
+    CC26Orig_CCUIBaseSliderView_layoutSubviews(self, _cmd);
     if (!gEnabled) return;
     float value = ((float (*)(id, SEL))objc_msgSend)((id)self, @selector(value));
     CC26DesignColorSliderGlyph((UIView *)(id)self, value, NO);
 }
 
-- (void)_setActiveGlyphView:(id)view {
-    %orig;
+static void (*CC26Orig_CCUIBaseSliderView__setActiveGlyphView_)(CCUIBaseSliderView *, SEL, id);
+static void CC26Hook_CCUIBaseSliderView__setActiveGlyphView_(CCUIBaseSliderView *self, SEL _cmd, id view) {
+    CC26Orig_CCUIBaseSliderView__setActiveGlyphView_(self, _cmd, view);
     if (!gEnabled) return;
     float value = ((float (*)(id, SEL))objc_msgSend)((id)self, @selector(value));
     CC26DesignColorSliderGlyph((UIView *)(id)self, value, NO);
 }
 
-%end
+static void CC26InstallHooks_CC26Design__ungrouped(void) {
+    CC26HookMessage(objc_getClass("CCUIBaseSliderView"), @selector(setValue:), (IMP)CC26Hook_CCUIBaseSliderView_setValue_, (IMP *)&CC26Orig_CCUIBaseSliderView_setValue_);
+    CC26HookMessage(objc_getClass("CCUIBaseSliderView"), @selector(layoutSubviews), (IMP)CC26Hook_CCUIBaseSliderView_layoutSubviews, (IMP *)&CC26Orig_CCUIBaseSliderView_layoutSubviews);
+    CC26HookMessage(objc_getClass("CCUIBaseSliderView"), @selector(_setActiveGlyphView:), (IMP)CC26Hook_CCUIBaseSliderView__setActiveGlyphView_, (IMP *)&CC26Orig_CCUIBaseSliderView__setActiveGlyphView_);
+}
+
+__attribute__((constructor)) static void CC26Ctor_CC26Design(void) {
+    CC26InstallHooks_CC26Design__ungrouped();
+}

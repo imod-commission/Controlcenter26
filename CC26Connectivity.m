@@ -413,7 +413,7 @@ typedef NS_ENUM(NSInteger, CCAConnectivityTileStyle) {
 }
 
 - (void)updateStatusText {
-    NSString *text = !self.stateAvailable ? @"Unavailable" : (self.stateOn ? self.onText : self.offText);
+    NSString *text = !self.stateAvailable ? CC26L(@"UNAVAILABLE", @"Unavailable") : (self.stateOn ? self.onText : self.offText);
     if (!self.showsChevron || !self.stateAvailable) {
         self.statusLabel.text = text;
         return;
@@ -498,22 +498,22 @@ static const CGFloat kRefH = 808.0;
         UIColor *blue   = [UIColor colorWithRed:0.04 green:0.52 blue:1.00 alpha:1.0];
 
         NSArray<NSDictionary *> *spec = @[
-            @{@"t": @"Airplane Mode", @"c": @"CCUIConnectivityAirplaneViewController",
-              @"s": @[@"airplane"], @"k": orange, @"pill": @YES, @"off": @"Off", @"on": @"On"},
-            @{@"t": @"Wi-Fi", @"c": @"CCUIConnectivityWifiViewController",
-              @"s": @[@"wifi"], @"k": blue, @"chevron": @YES, @"off": @"Off", @"on": @"On"},
-            @{@"t": @"AirDrop", @"c": @"CCUIConnectivityAirDropViewController",
+            @{@"t": CC26ConnStr(@"CONTROL_CENTER_STATUS_AIRPLANE_MODE_NAME", @"Airplane Mode"), @"c": @"CCUIConnectivityAirplaneViewController",
+              @"s": @[@"airplane"], @"k": orange, @"pill": @YES, @"off": CC26ConnStr(@"CONTROL_CENTER_STATUS_GENERIC_OFF", @"Off"), @"on": CC26ConnStr(@"CONTROL_CENTER_STATUS_GENERIC_ON", @"On")},
+            @{@"t": CC26ConnStr(@"CONTROL_CENTER_STATUS_WIFI_NAME", @"Wi-Fi"), @"c": @"CCUIConnectivityWifiViewController",
+              @"s": @[@"wifi"], @"k": blue, @"chevron": @YES, @"off": CC26ConnStr(@"CONTROL_CENTER_STATUS_GENERIC_OFF", @"Off"), @"on": CC26ConnStr(@"CONTROL_CENTER_STATUS_GENERIC_ON", @"On")},
+            @{@"t": CC26ConnStr(@"CONTROL_CENTER_STATUS_AIRDROP_NAME", @"AirDrop"), @"c": @"CCUIConnectivityAirDropViewController",
               @"s": @[@"airdrop"], @"k": blue, @"chevron": @YES,
-              @"off": @"Receiving Off", @"on": @"Receiving On"},
-            @{@"t": @"Cellular Data", @"c": @"CCUIConnectivityCellularDataViewController",
-              @"s": @[@"cellularbars"], @"k": green, @"off": @"Off", @"on": @"On"},
-            @{@"t": @"Bluetooth", @"c": @"CCUIConnectivityBluetoothViewController",
-              @"s": @[@"bluetooth"], @"k": blue, @"chevron": @YES, @"off": @"Off", @"on": @"On"},
-            @{@"t": @"Personal Hotspot", @"c": @"CCUIConnectivityHotspotViewController",
-              @"s": @[@"personalhotspot"], @"k": green, @"pill": @YES, @"off": @"Off", @"on": @"On"},
+              @"off": CC26ConnStr(@"CONTROL_CENTER_AIRDROP_RECEIVING_OFF_ONE_LINE", @"Receiving Off"), @"on": CC26L(@"RECEIVING_ON", @"Receiving On")},
+            @{@"t": CC26ConnStr(@"CONTROL_CENTER_STATUS_CELLULAR_DATA_NAME", @"Cellular Data"), @"c": @"CCUIConnectivityCellularDataViewController",
+              @"s": @[@"cellularbars"], @"k": green, @"off": CC26ConnStr(@"CONTROL_CENTER_STATUS_GENERIC_OFF", @"Off"), @"on": CC26ConnStr(@"CONTROL_CENTER_STATUS_GENERIC_ON", @"On")},
+            @{@"t": CC26ConnStr(@"CONTROL_CENTER_STATUS_BLUETOOTH_NAME", @"Bluetooth"), @"c": @"CCUIConnectivityBluetoothViewController",
+              @"s": @[@"bluetooth"], @"k": blue, @"chevron": @YES, @"off": CC26ConnStr(@"CONTROL_CENTER_STATUS_GENERIC_OFF", @"Off"), @"on": CC26ConnStr(@"CONTROL_CENTER_STATUS_GENERIC_ON", @"On")},
+            @{@"t": CC26ConnStr(@"CONTROL_CENTER_STATUS_HOTSPOT_NAME", @"Personal Hotspot"), @"c": @"CCUIConnectivityHotspotViewController",
+              @"s": @[@"personalhotspot"], @"k": green, @"pill": @YES, @"off": CC26ConnStr(@"CONTROL_CENTER_STATUS_GENERIC_OFF", @"Off"), @"on": CC26ConnStr(@"CONTROL_CENTER_STATUS_GENERIC_ON", @"On")},
             @{@"t": @"VPN", @"vpn": @YES,
               @"s": @[@"network"], @"k": blue, @"pill": @YES,
-              @"off": @"Off", @"on": @"Connected"},
+              @"off": CC26ConnStr(@"CONTROL_CENTER_STATUS_GENERIC_OFF", @"Off"), @"on": CC26ConnStr(@"CONTROL_CENTER_STATUS_BLUETOOTH_CONNECTED", @"Connected")},
         ];
 
         NSMutableArray<CCAConnectivityTile *> *tiles = [NSMutableArray array];

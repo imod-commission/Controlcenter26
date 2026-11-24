@@ -439,7 +439,7 @@ static UIColor *CCAMenuHighlight(void) {
         self.separator.backgroundColor = CCAMenuSeparator();
         [self.scroll addSubview:self.separator];
         y += 4.0;
-        NSString *title = [footerRoot isEqualToString:@"WIFI"] ? @"Wi-Fi Settings…" : [NSString stringWithFormat:@"%@ Settings…", footerRoot];
+        NSString *title = [footerRoot isEqualToString:@"WIFI"] ? CC26ConnStr(@"CONTROL_CENTER_STATUS_WIFI_SETTINGS", @"Wi-Fi Settings…") : [footerRoot isEqualToString:@"Bluetooth"] ? CC26ConnStr(@"CONTROL_CENTER_STATUS_BLUETOOTH_SETTINGS", @"Bluetooth Settings…") : [NSString stringWithFormat:CC26L(@"SETTINGS_FORMAT", @"%@ Settings…"), footerRoot];
         CCADetailRow *settings = [[CCADetailRow alloc] initWithTitle:title sub:nil trailing:nil];
         [settings addAction:[UIAction actionWithHandler:^(__kindof UIAction *a) { CCAOpenSettings(footerRoot); }]
            forControlEvents:UIControlEventTouchUpInside];
@@ -469,7 +469,7 @@ static UIColor *CCAMenuHighlight(void) {
     __weak CCADetailPanel *weakSelf = self;
     if ([self.kind isEqualToString:@"wifi"]) {
         [self.spinner startAnimating];
-        [self setRows:@[[self infoRow:@"Searching for networks…"]] footer:nil];
+        [self setRows:@[[self infoRow:CC26L(@"SEARCHING_NETWORKS", @"Searching for networks…")]] footer:nil];
         CCAScanWiFi(^(NSArray<NSDictionary *> *networks) {
             CCADetailPanel *panel = weakSelf;
             if (!panel || panel.generation != gen) return;
@@ -483,7 +483,7 @@ static UIColor *CCAMenuHighlight(void) {
               forControlEvents:UIControlEventTouchUpInside];
                 [rows addObject:row];
             }
-            if (!rows.count) [rows addObject:[panel infoRow:@"No networks found"]];
+            if (!rows.count) [rows addObject:[panel infoRow:CC26L(@"NO_NETWORKS", @"No networks found")]];
             [panel setRows:rows footer:@"WIFI"];
         });
     } else if ([self.kind isEqualToString:@"bluetooth"]) {
@@ -502,7 +502,7 @@ static UIColor *CCAMenuHighlight(void) {
                 if ([device respondsToSelector:NSSelectorFromString(@"connected")]) connected = ((BOOL (*)(id, SEL))objc_msgSend)(device, NSSelectorFromString(@"connected"));
             } @catch (__unused NSException *e) {}
             if (![name isKindOfClass:NSString.class] || !name.length) continue;
-            CCADetailRow *row = [[CCADetailRow alloc] initWithTitle:name sub:connected ? @"Connected" : @"Not Connected" trailing:connected ? @"checkmark" : nil];
+            CCADetailRow *row = [[CCADetailRow alloc] initWithTitle:name sub:connected ? CC26ConnStr(@"CONTROL_CENTER_STATUS_BLUETOOTH_CONNECTED", @"Connected") : CC26ConnStr(@"CONTROL_CENTER_STATUS_BLUETOOTH_DISCONNECTED", @"Not Connected") trailing:connected ? @"checkmark" : nil];
             [row addAction:[UIAction actionWithHandler:^(__kindof UIAction *a) {
                 @try {
                     SEL sel = NSSelectorFromString(connected ? @"disconnect" : @"connect");
@@ -512,7 +512,7 @@ static UIColor *CCAMenuHighlight(void) {
             }] forControlEvents:UIControlEventTouchUpInside];
             [rows addObject:row];
         }
-        if (!rows.count) [rows addObject:[self infoRow:@"No paired devices"]];
+        if (!rows.count) [rows addObject:[self infoRow:CC26L(@"NO_PAIRED_DEVICES", @"No paired devices")]];
         [self setRows:rows footer:@"Bluetooth"];
     } else {
         id controller = CCAAirDropController();
@@ -521,7 +521,7 @@ static UIColor *CCAMenuHighlight(void) {
             SEL get = NSSelectorFromString(@"discoverableMode");
             if (controller && [controller respondsToSelector:get]) mode = ((NSInteger (*)(id, SEL))objc_msgSend)(controller, get);
         } @catch (__unused NSException *e) {}
-        NSArray<NSString *> *titles = @[@"Receiving Off", @"Contacts Only", @"Everyone for 10 Minutes"];
+        NSArray<NSString *> *titles = @[CC26ConnStr(@"CONTROL_CENTER_AIRDROP_RECEIVING_OFF_ONE_LINE", @"Receiving Off"), CC26ConnStr(@"CONTROL_CENTER_AIRDROP_CONTACTS_ONE_LINE", @"Contacts Only"), CC26ConnStr(@"CONTROL_CENTER_AIRDROP_EVERYONE_TIME_LIMIT", @"Everyone for 10 Minutes")];
         NSMutableArray<CCADetailRow *> *rows = [NSMutableArray array];
         for (NSInteger i = 0; i < 3; i++) {
             CCADetailRow *row = [[CCADetailRow alloc] initWithTitle:titles[i] sub:nil trailing:(mode == i) ? @"checkmark" : nil];

@@ -399,15 +399,14 @@ UIImage *CC26BundledSymbol(NSString *name, UIColor *color, BOOL hierarchical) {
     static NSBundle *bundle, *privateBundle;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
-        NSString *path = @"/var/jb/Library/Application Support/CC18/CC18.bundle";
-        if (![NSFileManager.defaultManager fileExistsAtPath:path]) path = @"/Library/Application Support/CC18/CC18.bundle";
-        bundle = [NSBundle bundleWithPath:path];
+        // bootstrap paths, resolved at run time (/var/jb on rootless, the jbroot on roothide)
+        NSString *path = ApelinBootstrapPath(@"/Library/Application Support/CC18/CC18.bundle");
+        bundle = path ? [NSBundle bundleWithPath:path] : nil;
         // the private symbols (the Apple Music note, ...) ship with this tweak; the CC18 copy is the fallback
-        NSArray<NSString *> *privatePaths = @[
-            @"/var/jb/Library/Application Support/ControlCenter26/PrivateSymbols.bundle",
-            @"/Library/Application Support/ControlCenter26/PrivateSymbols.bundle",
-            [path stringByAppendingPathComponent:@"PrivateSymbols.bundle"],
-        ];
+        NSString *ownPath = ApelinBootstrapPath(@"/Library/Application Support/ControlCenter26/PrivateSymbols.bundle");
+        NSMutableArray<NSString *> *privatePaths = [NSMutableArray array];
+        if (ownPath) [privatePaths addObject:ownPath];
+        if (path) [privatePaths addObject:[path stringByAppendingPathComponent:@"PrivateSymbols.bundle"]];
         for (NSString *candidate in privatePaths) {
             if ([NSFileManager.defaultManager fileExistsAtPath:candidate]) {
                 privateBundle = [NSBundle bundleWithPath:candidate];

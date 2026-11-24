@@ -214,7 +214,7 @@ static void InitMediaRemote(void) {
     self.airplayLabel = [UILabel new];
     self.airplayLabel.textColor = UIColor.whiteColor;
     self.airplayLabel.textAlignment = NSTextAlignmentLeft;
-    self.airplayLabel.text = @"AirPlay";
+    self.airplayLabel.text = CC26MediaStr(@"AIRPLAY_TITLE", @"AirPlay");
     [self.airplayPill addSubview:self.airplayLabel];
 
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(refresh) name:UIApplicationDidBecomeActiveNotification object:nil];
@@ -565,7 +565,7 @@ static void InitMediaRemote(void) {
                 if (!strongSelf) return;
 
                 if (!info) {
-                    strongSelf.titleLabel.text = @"Not Playing";
+                    strongSelf.titleLabel.text = CC26MediaStr(@"MEDIA_CONTROLS_EMPTY_STATE_TITLE", @"Not Playing");
                     strongSelf.artistLabel.text = @"";
                     strongSelf.progressPct = 0.0;
                     strongSelf.elapsedLabel.text = @"0:00";
@@ -595,7 +595,7 @@ static void InitMediaRemote(void) {
                 double duration  = [durationObj respondsToSelector:@selector(doubleValue)] ? [durationObj doubleValue] : 0.0;
                 double rate      = [rateObj     respondsToSelector:@selector(doubleValue)] ? [rateObj     doubleValue] : 0.0;
 
-                strongSelf.titleLabel.text  = title.length  ? title  : @"Not Playing";
+                strongSelf.titleLabel.text  = title.length  ? title  : CC26MediaStr(@"MEDIA_CONTROLS_EMPTY_STATE_TITLE", @"Not Playing");
                 strongSelf.artistLabel.text = artist.length ? artist : @"";
                 strongSelf.isPlaying = rate > 0.0;
 

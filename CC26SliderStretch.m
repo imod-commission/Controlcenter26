@@ -3,6 +3,10 @@
 #import <objc/message.h>
 #import <objc/runtime.h>
 
+#import <substrate.h>
+@class CCUIContinuousSliderView;
+static void CC26InstallHooks_CC26SliderStretch_CC26SliderStretchGroup(void);
+
 // ---------------------------------------------------------------------------
 // Brightness / volume sliders: when the finger keeps pushing past the maximum (or the
 // minimum) the whole module stretches with rubber-band resistance and springs back on
@@ -84,18 +88,19 @@ static void CC26SliderOverscroll(UIView *slider, UIPanGestureRecognizer *gesture
 
 @interface CCUIContinuousSliderView : UIView @end
 
-%group CC26SliderStretchGroup
-%hook CCUIContinuousSliderView
-- (void)_handleValueChangeGestureRecognizer:(UIPanGestureRecognizer *)gesture {
-    %orig;
+static void (*CC26Orig_CCUIContinuousSliderView__handleValueChangeGestureRecognizer_)(CCUIContinuousSliderView *, SEL, UIPanGestureRecognizer *);
+static void CC26Hook_CCUIContinuousSliderView__handleValueChangeGestureRecognizer_(CCUIContinuousSliderView *self, SEL _cmd, UIPanGestureRecognizer * gesture) {
+    CC26Orig_CCUIContinuousSliderView__handleValueChangeGestureRecognizer_(self, _cmd, gesture);
     @try { CC26SliderOverscroll((UIView *)(id)self, gesture); } @catch (__unused NSException *e) {}
 }
-%end
-%end
 
-%ctor {
+__attribute__((constructor)) static void CC26Ctor_CC26SliderStretch(void) {
     Class cls = NSClassFromString(@"CCUIContinuousSliderView");
     if (cls && class_getInstanceMethod(cls, NSSelectorFromString(@"_handleValueChangeGestureRecognizer:"))) {
-        %init(CC26SliderStretchGroup);
+        CC26InstallHooks_CC26SliderStretch_CC26SliderStretchGroup();
     }
+}
+
+static void CC26InstallHooks_CC26SliderStretch_CC26SliderStretchGroup(void) {
+    CC26HookMessage(objc_getClass("CCUIContinuousSliderView"), @selector(_handleValueChangeGestureRecognizer:), (IMP)CC26Hook_CCUIContinuousSliderView__handleValueChangeGestureRecognizer_, (IMP *)&CC26Orig_CCUIContinuousSliderView__handleValueChangeGestureRecognizer_);
 }

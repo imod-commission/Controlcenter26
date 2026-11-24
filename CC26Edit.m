@@ -4,6 +4,15 @@
 #import <objc/message.h>
 #import <math.h>
 
+#import <substrate.h>
+@class CALayer;
+@class CCUIButtonModuleView;
+@class CCUIContentModuleContainerViewController;
+@class CCUIModularControlCenterOverlayViewController;
+@class CCUIModuleCollectionViewController;
+@class UIViewController;
+static void CC26InstallHooks_CC26Edit__ungrouped(void);
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -606,16 +615,16 @@ static NSString *CC26BundleDisplayName(NSBundle *bundle) {
 }
 
 static NSString *CC26PrettyNameForModule(UIViewController *m) {
-    if (!m) return @"Control";
+    if (!m) return CC26L(@"CONTROL", @"Control");
 
     NSString *mid = CC26Mid(m);
     NSString *lower = mid.lowercaseString;
 
-    if ([lower containsString:@"screencapture"]) return @"Screen Recording";
+    if ([lower containsString:@"screencapture"]) return CC26InfoStr(@"ReplayKitModule.bundle", @"Screen Recording");
     if ([lower containsString:@"control-center.displaymodule"] ||
-        [lower isEqualToString:@"displaymodule"]) return @"Brightness";
-    if ([lower containsString:@"controlcenter.audio"]) return @"Volume";
-    if ([lower containsString:@"accessibility"]) return @"Accessibility Shortcuts";
+        [lower isEqualToString:@"displaymodule"]) return CC26L(@"BRIGHTNESS", @"Brightness");
+    if ([lower containsString:@"controlcenter.audio"]) return CC26MediaStr(@"VOLUME_SPEAKER", @"Volume");
+    if ([lower containsString:@"accessibility"]) return CC26InfoStr(@"AccessibilityShorcutsModule.bundle", @"Accessibility Shortcuts");
 
     id contentModule = nil;
     @try { contentModule = [m valueForKey:@"module"]; } @catch (__unused NSException *e) {}
@@ -675,10 +684,10 @@ static NSString *CC26PrettyNameForModule(UIViewController *m) {
     }
     if (label.length) return label;
 
-    if (!mid.length) return @"Control";
+    if (!mid.length) return CC26L(@"CONTROL", @"Control");
     NSString *last = [mid componentsSeparatedByString:@"."].lastObject;
     if ([last hasSuffix:@"Module"] && last.length > 6) last = [last substringToIndex:last.length - 6];
-    if (!last.length) return @"Control";
+    if (!last.length) return CC26L(@"CONTROL", @"Control");
     NSMutableString *result = [NSMutableString string];
     for (NSUInteger i = 0; i < last.length; i++) {
         unichar c = [last characterAtIndex:i];
@@ -687,7 +696,7 @@ static NSString *CC26PrettyNameForModule(UIViewController *m) {
         }
         [result appendFormat:@"%C", c];
     }
-    return result.length ? result : @"Control";
+    return result.length ? result : CC26L(@"CONTROL", @"Control");
 }
 
 static BOOL CC26RectsOverlap(CC26Rect a, CC26Rect b) {
@@ -1243,7 +1252,7 @@ static UIButton *CC26MakeResetButton(void) {
     icon.tag = 9001;
 
     UILabel *label = [[UILabel alloc] init];
-    label.text = @"Reset Layout";
+    label.text = CC26L(@"RESET_LAYOUT", @"Reset Layout");
     label.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
     label.textColor = UIColor.whiteColor;
     label.userInteractionEnabled = NO;
@@ -2182,6 +2191,8 @@ static void CC26ForceExitEdit(UIViewController *ov) {
                 NSUInteger cCol = cur[0].unsignedIntegerValue;
                 NSUInteger cAbs = cur[1].unsignedIntegerValue;
                 NSUInteger cRow = cAbs % kCC26Rows;
+                // A wider size (4x2) slides the widget left so it stays on the grid.
+                if (cCol + next.width > kCC26Cols) cCol = kCC26Cols - next.width;
                 [self computeArrangementForMid:mid
                                            col:cCol
                                            row:cRow
@@ -2252,8 +2263,9 @@ static void CC26ForceExitEdit(UIViewController *ov) {
     NSUInteger absRow = o[1].unsignedIntegerValue;
     NSUInteger page = absRow / kCC26Rows;
     NSUInteger row = absRow % kCC26Rows;
-    if (col + w > kCC26Cols) w = kCC26Cols - col;
-    if (row + h > kCC26Rows) h = kCC26Rows - row;
+    // Keep the size the user dragged to (4x2 included): move the origin instead of trimming it.
+    if (col + w > kCC26Cols) col = kCC26Cols - w;
+    if (row + h > kCC26Rows) row = kCC26Rows - h;
     if (!CC26SizeAllowed(w, h)) return;
 
     NSUInteger capR = CC26VisibleRowCap(ov);
@@ -2832,10 +2844,10 @@ static void CC26InstallGestures(UIViewController *ov) {
     [ov.view addGestureRecognizer:hold];
 }
 
-%hook CCUIModuleCollectionViewController
 
-- (CCUILayoutRect)layoutView:(id)layoutView layoutRectForSubview:(UIView *)subview {
-    CCUILayoutRect r = %orig;
+static CCUILayoutRect (*CC26Orig_CCUIModuleCollectionViewController_layoutView_layoutRectForSubview_)(CCUIModuleCollectionViewController *, SEL, id, UIView *);
+static CCUILayoutRect CC26Hook_CCUIModuleCollectionViewController_layoutView_layoutRectForSubview_(CCUIModuleCollectionViewController *self, SEL _cmd, id layoutView, UIView * subview) {
+    CCUILayoutRect r = CC26Orig_CCUIModuleCollectionViewController_layoutView_layoutRectForSubview_(self, _cmd, layoutView, subview);
     if (!CC26EditAllowed()) return r;
     CC26RefreshGridConstants();
 
@@ -2882,8 +2894,9 @@ static void CC26InstallGestures(UIViewController *ov) {
     return r;
 }
 
-- (CCUILayoutSize)moduleLayoutSizeForContentModuleContext:(id)context forOrientation:(NSInteger)orientation {
-    CCUILayoutSize s = %orig;
+static CCUILayoutSize (*CC26Orig_CCUIModuleCollectionViewController_moduleLayoutSizeForContentModuleContext_forOrientation_)(CCUIModuleCollectionViewController *, SEL, id, NSInteger);
+static CCUILayoutSize CC26Hook_CCUIModuleCollectionViewController_moduleLayoutSizeForContentModuleContext_forOrientation_(CCUIModuleCollectionViewController *self, SEL _cmd, id context, NSInteger orientation) {
+    CCUILayoutSize s = CC26Orig_CCUIModuleCollectionViewController_moduleLayoutSizeForContentModuleContext_forOrientation_(self, _cmd, context, orientation);
     if (!CC26EditAllowed()) return s;
     NSString *mid = nil;
     if ([context respondsToSelector:@selector(moduleIdentifier)]) {
@@ -2909,21 +2922,19 @@ static void CC26InstallGestures(UIViewController *ov) {
     return s;
 }
 
-%end
 
-%hook CALayer
 
-- (void)addAnimation:(CAAnimation *)anim forKey:(NSString *)key {
+static void (*CC26Orig_CALayer_addAnimation_forKey_)(CALayer *, SEL, CAAnimation *, NSString *);
+static void CC26Hook_CALayer_addAnimation_forKey_(CALayer *self, SEL _cmd, CAAnimation * anim, NSString * key) {
     if (gEditModeActive && CC26ShouldBlockGlyphAnimation((CALayer *)self, anim)) return;
-    %orig;
+    CC26Orig_CALayer_addAnimation_forKey_(self, _cmd, anim, key);
 }
 
-%end
 
-%hook UIViewController
 
-- (void)viewDidAppear:(BOOL)animated {
-    %orig;
+static void (*CC26Orig_UIViewController_viewDidAppear_)(UIViewController *, SEL, BOOL);
+static void CC26Hook_UIViewController_viewDidAppear_(UIViewController *self, SEL _cmd, BOOL animated) {
+    CC26Orig_UIViewController_viewDidAppear_(self, _cmd, animated);
     if (!CC26IsControlCenterClass(self)) return;
     if (!CC26EditAllowed()) return;
     if ([NSStringFromClass(self.class) containsString:@"ControlCenterOverlayViewController"]) {
@@ -2932,19 +2943,19 @@ static void CC26InstallGestures(UIViewController *ov) {
     }
 }
 
-- (void)viewDidDisappear:(BOOL)animated {
-    %orig;
+static void (*CC26Orig_UIViewController_viewDidDisappear_)(UIViewController *, SEL, BOOL);
+static void CC26Hook_UIViewController_viewDidDisappear_(UIViewController *self, SEL _cmd, BOOL animated) {
+    CC26Orig_UIViewController_viewDidDisappear_(self, _cmd, animated);
     if (!gEditModeActive || !CC26IsControlCenterClass(self)) return;
     if ([NSStringFromClass(self.class) containsString:@"ControlCenterOverlayViewController"]) {
         [[CC26EditProxy shared] exitEditOn:(UIViewController *)self];
     }
 }
-%end
 
-%hook CCUIContentModuleContainerViewController
 
-- (void)viewDidLayoutSubviews {
-    %orig;
+static void (*CC26Orig_CCUIContentModuleContainerViewController_viewDidLayoutSubviews)(CCUIContentModuleContainerViewController *, SEL);
+static void CC26Hook_CCUIContentModuleContainerViewController_viewDidLayoutSubviews(CCUIContentModuleContainerViewController *self, SEL _cmd) {
+    CC26Orig_CCUIContentModuleContainerViewController_viewDidLayoutSubviews(self, _cmd);
     if (!CC26EditAllowed()) {
         if (CC26IsLandscape()) CC26TearDownModule((UIViewController *)self);
         return;
@@ -2957,12 +2968,11 @@ static void CC26InstallGestures(UIViewController *ov) {
     CC26RefreshPresentation(module, ov);
 }
 
-%end
 
-%hook CCUIButtonModuleView
 
-- (void)layoutSubviews {
-    %orig;
+static void (*CC26Orig_CCUIButtonModuleView_layoutSubviews)(CCUIButtonModuleView *, SEL);
+static void CC26Hook_CCUIButtonModuleView_layoutSubviews(CCUIButtonModuleView *self, SEL _cmd) {
+    CC26Orig_CCUIButtonModuleView_layoutSubviews(self, _cmd);
     if (gEnabled) {
         // The active/highlighted fill (e.g. Flashlight turning white) can be added or resized
         // after the container's own layout pass already squared its corners, leaving the stock
@@ -2992,12 +3002,11 @@ static void CC26InstallGestures(UIViewController *ov) {
     CC26RefreshPresentation(module, ov);
 }
 
-%end
 
-%hook CCUIModularControlCenterOverlayViewController
 
-- (void)viewWillTransitionToSize:(CGSize)size withTransitionCoordinator:(id<UIViewControllerTransitionCoordinator>)coordinator {
-    %orig;
+static void (*CC26Orig_CCUIModularControlCenterOverlayViewController_viewWillTransitionToSize_withTransitionCoordinator_)(CCUIModularControlCenterOverlayViewController *, SEL, CGSize, id<UIViewControllerTransitionCoordinator>);
+static void CC26Hook_CCUIModularControlCenterOverlayViewController_viewWillTransitionToSize_withTransitionCoordinator_(CCUIModularControlCenterOverlayViewController *self, SEL _cmd, CGSize size, id<UIViewControllerTransitionCoordinator> coordinator) {
+    CC26Orig_CCUIModularControlCenterOverlayViewController_viewWillTransitionToSize_withTransitionCoordinator_(self, _cmd, size, coordinator);
     gCC26RotationQuietUntil = CACurrentMediaTime() + 1.0;
     if (size.width > size.height) {
         UIViewController *ov = (UIViewController *)self;
@@ -3010,16 +3019,18 @@ static void CC26InstallGestures(UIViewController *ov) {
     }];
 }
 
-- (void)setPresentationState:(NSInteger)state {
-    %orig;
+static void (*CC26Orig_CCUIModularControlCenterOverlayViewController_setPresentationState_)(CCUIModularControlCenterOverlayViewController *, SEL, NSInteger);
+static void CC26Hook_CCUIModularControlCenterOverlayViewController_setPresentationState_(CCUIModularControlCenterOverlayViewController *self, SEL _cmd, NSInteger state) {
+    CC26Orig_CCUIModularControlCenterOverlayViewController_setPresentationState_(self, _cmd, state);
     if (state == 1) return;
     if (!gEditModeActive) return;
     if (CACurrentMediaTime() - gEditModeEnteredAt < 1.0) return;
     [[CC26EditProxy shared] exitEditOn:(UIViewController *)self];
 }
 
-- (void)viewDidAppear:(BOOL)animated {
-    %orig;
+static void (*CC26Orig_CCUIModularControlCenterOverlayViewController_viewDidAppear_)(CCUIModularControlCenterOverlayViewController *, SEL, BOOL);
+static void CC26Hook_CCUIModularControlCenterOverlayViewController_viewDidAppear_(CCUIModularControlCenterOverlayViewController *self, SEL _cmd, BOOL animated) {
+    CC26Orig_CCUIModularControlCenterOverlayViewController_viewDidAppear_(self, _cmd, animated);
     if (CC26IsLandscape()) {
         CC26TearDownAllModules((UIViewController *)self);
         return;
@@ -3045,7 +3056,6 @@ static void CC26InstallGestures(UIViewController *ov) {
     }
 }
 
-%end
 
 static void CC26PostRotationRefresh(void) {
     UIViewController *ov = OverlayIn(UIApplication.sharedApplication.keyWindow.rootViewController);
@@ -3085,10 +3095,10 @@ static void CC26EditReload(__unused CFNotificationCenterRef c,
     }
 }
 
-%ctor {
+__attribute__((constructor)) static void CC26Ctor_CC26Edit(void) {
     @autoreleasepool {
         CC26InitCachedClasses();
-        %init(_ungrouped);
+        CC26InstallHooks_CC26Edit__ungrouped();
         CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(),
                                         NULL, CC26EditReload,
                                         (__bridge CFStringRef)kReloadNotification,
@@ -3110,4 +3120,17 @@ static void CC26EditReload(__unused CFNotificationCenterRef c,
             });
         }];
     }
+}
+
+static void CC26InstallHooks_CC26Edit__ungrouped(void) {
+    CC26HookMessage(objc_getClass("CCUIModuleCollectionViewController"), @selector(layoutView:layoutRectForSubview:), (IMP)CC26Hook_CCUIModuleCollectionViewController_layoutView_layoutRectForSubview_, (IMP *)&CC26Orig_CCUIModuleCollectionViewController_layoutView_layoutRectForSubview_);
+    CC26HookMessage(objc_getClass("CCUIModuleCollectionViewController"), @selector(moduleLayoutSizeForContentModuleContext:forOrientation:), (IMP)CC26Hook_CCUIModuleCollectionViewController_moduleLayoutSizeForContentModuleContext_forOrientation_, (IMP *)&CC26Orig_CCUIModuleCollectionViewController_moduleLayoutSizeForContentModuleContext_forOrientation_);
+    CC26HookMessage(objc_getClass("CALayer"), @selector(addAnimation:forKey:), (IMP)CC26Hook_CALayer_addAnimation_forKey_, (IMP *)&CC26Orig_CALayer_addAnimation_forKey_);
+    CC26HookMessage(objc_getClass("UIViewController"), @selector(viewDidAppear:), (IMP)CC26Hook_UIViewController_viewDidAppear_, (IMP *)&CC26Orig_UIViewController_viewDidAppear_);
+    CC26HookMessage(objc_getClass("UIViewController"), @selector(viewDidDisappear:), (IMP)CC26Hook_UIViewController_viewDidDisappear_, (IMP *)&CC26Orig_UIViewController_viewDidDisappear_);
+    CC26HookMessage(objc_getClass("CCUIContentModuleContainerViewController"), @selector(viewDidLayoutSubviews), (IMP)CC26Hook_CCUIContentModuleContainerViewController_viewDidLayoutSubviews, (IMP *)&CC26Orig_CCUIContentModuleContainerViewController_viewDidLayoutSubviews);
+    CC26HookMessage(objc_getClass("CCUIButtonModuleView"), @selector(layoutSubviews), (IMP)CC26Hook_CCUIButtonModuleView_layoutSubviews, (IMP *)&CC26Orig_CCUIButtonModuleView_layoutSubviews);
+    CC26HookMessage(objc_getClass("CCUIModularControlCenterOverlayViewController"), @selector(viewWillTransitionToSize:withTransitionCoordinator:), (IMP)CC26Hook_CCUIModularControlCenterOverlayViewController_viewWillTransitionToSize_withTransitionCoordinator_, (IMP *)&CC26Orig_CCUIModularControlCenterOverlayViewController_viewWillTransitionToSize_withTransitionCoordinator_);
+    CC26HookMessage(objc_getClass("CCUIModularControlCenterOverlayViewController"), @selector(setPresentationState:), (IMP)CC26Hook_CCUIModularControlCenterOverlayViewController_setPresentationState_, (IMP *)&CC26Orig_CCUIModularControlCenterOverlayViewController_setPresentationState_);
+    CC26HookMessage(objc_getClass("CCUIModularControlCenterOverlayViewController"), @selector(viewDidAppear:), (IMP)CC26Hook_CCUIModularControlCenterOverlayViewController_viewDidAppear_, (IMP *)&CC26Orig_CCUIModularControlCenterOverlayViewController_viewDidAppear_);
 }
