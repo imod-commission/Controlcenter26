@@ -1155,6 +1155,10 @@ void CC26EmbedExpandedMediaIfNeeded(UIView *nowPlaying) {
     [window bringSubviewToFront:player];
 }
 
+// Where the compact connectivity tile sits (window coordinates), for the expand / fold animation.
+static CGRect sCC26CompactWindowRect = {0, 0, 0, 0};
+static BOOL sCC26HaveCompactRect = NO;
+
 void CC26DismissEmbeddedConnectivity(UIViewController *overlay) {
     UIView *page = sCC26EmbeddedPageRef ?: [overlay.view viewWithTag:kCC26EmbeddedPageTag];
     sCC26EmbeddedPageRef = nil;
@@ -1180,22 +1184,37 @@ void CC26ConfigureConnectivity(UIViewController *controller) {
         CCAConnectivityPageView *page = (CCAConnectivityPageView *)embeddedPage;
         if (embed) {
             BOOL fresh = (page == nil);
+            UIView *host = CC26PageHost(controller);
+            // the page grows out of the tile it was pressed in (its last compact place), not from the top-left
+            CGRect startRect = sCC26HaveCompactRect ? [host convertRect:sCC26CompactWindowRect fromView:nil]
+                                                    : [root convertRect:root.bounds toView:host];
             if (fresh) {
-                page = [[CCAConnectivityPageView alloc] initWithFrame:root.bounds];
+                page = [[CCAConnectivityPageView alloc] initWithFrame:startRect];
                 page.tag = kCC26EmbeddedPageTag;
                 page.embedded = YES;
                 page.hostController = controller;
-                [CC26PageHost(controller) addSubview:page];
+                [host addSubview:page];
                 sCC26EmbeddedPageRef = page;
+            } else if (page.alpha < 1.0) {
+                // reused while it was folding back: keep it
+                [page.layer removeAllAnimations];
+                page.alpha = 1.0;
             }
             {
-                UIView *host = page.superview ?: CC26PageHost(controller);
+                host = page.superview ?: host;
                 CGRect hb = host.bounds;
                 CGFloat pw = floor(CGRectGetWidth(hb) * 0.80) + 24.0;
                 CGFloat ph = MIN(CC26ConnectivityExpandedHeightForWidth(pw), CGRectGetHeight(hb) - 110.0);
                 CGRect rr = [root convertRect:root.bounds toView:host];
                 CGFloat cy = MIN(MAX(CGRectGetMidY(rr), 70.0 + ph * 0.5), CGRectGetHeight(hb) - 40.0 - ph * 0.5);
-                page.frame = CGRectMake(floor((CGRectGetWidth(hb) - pw) * 0.5), floor(cy - ph * 0.5), pw, ph);
+                CGRect target = CGRectMake(floor((CGRectGetWidth(hb) - pw) * 0.5), floor(cy - ph * 0.5), pw, ph);
+                if (fresh) {
+                    [UIView animateWithDuration:0.42 delay:0.0 usingSpringWithDamping:0.84 initialSpringVelocity:0.0
+                                        options:UIViewAnimationOptionCurveEaseOut | UIViewAnimationOptionAllowUserInteraction
+                                     animations:^{ page.frame = target; } completion:nil];
+                } else {
+                    page.frame = target;
+                }
             }
             page.clipsToBounds = NO;
             CC26ExpandedChrome(controller, YES);
@@ -1230,7 +1249,18 @@ void CC26ConfigureConnectivity(UIViewController *controller) {
         }
         return;
     }
-    [embeddedPage removeFromSuperview];
+    // compact: remember where the tile is, and fold an open page back into it
+    sCC26CompactWindowRect = [root convertRect:root.bounds toView:nil];
+    sCC26HaveCompactRect = YES;
+    if (embeddedPage) {
+        sCC26EmbeddedPageRef = nil;
+        UIView *page = embeddedPage;
+        CGRect back = [root convertRect:root.bounds toView:page.superview];
+        [UIView animateWithDuration:0.36 delay:0.0 usingSpringWithDamping:0.92 initialSpringVelocity:0.0
+                            options:UIViewAnimationOptionCurveEaseIn | UIViewAnimationOptionBeginFromCurrentState
+                         animations:^{ page.frame = back; page.alpha = 0.0; }
+                         completion:^(BOOL finished) { if (page.alpha < 0.5) [page removeFromSuperview]; }];
+    }
     CC26ExpandedChrome(controller, NO);
     // ===== SPACING OF THE ROUND BUTTONS (edit these two numbers) =====
     CGFloat kBigGapFactor  = 0.10;   // space between airplane / AirDrop / Wi-Fi (was 0.055). Higher = more space, smaller circles

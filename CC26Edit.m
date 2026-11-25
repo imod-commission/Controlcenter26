@@ -3266,6 +3266,31 @@ static BOOL CC26IsPageDivider(NSString *mid) {
     return [mid hasPrefix:@"com.controlcenter26.module.page"];
 }
 
+// The user's Control Center order with the dividers in it. The settings provider may leave out
+// modules it does not know (the dividers draw nothing), so the saved list is read as well.
+static NSArray<NSString *> *CC26PageOrder(NSString **source) {
+    NSArray<NSString *> *prov = CC26ProviderOrderedIdentifiers();
+    for (NSString *m in prov) if (CC26IsPageDivider(m)) { if (source) *source = @"provider"; return prov; }
+    static NSArray<NSString *> *sCached = nil;
+    static NSDate *sStamp = nil;
+    static NSString *sPath = nil;
+    for (NSString *p in @[@"/var/mobile/Library/ControlCenter/ModuleConfiguration_CCSupport.plist",
+                          @"/var/mobile/Library/ControlCenter/ModuleConfiguration.plist"]) {
+        NSDate *stamp = [[NSFileManager.defaultManager attributesOfItemAtPath:p error:nil] fileModificationDate];
+        if (!stamp) continue;
+        if (!(sCached && [sPath isEqualToString:p] && [sStamp isEqualToDate:stamp])) {
+            NSDictionary *d = [NSDictionary dictionaryWithContentsOfFile:p];
+            id list = d[@"module-identifiers"];
+            sCached = [list isKindOfClass:NSArray.class] ? list : nil;
+            sStamp = stamp;
+            sPath = p;
+        }
+        if (sCached.count) { if (source) *source = p.lastPathComponent; return sCached; }
+    }
+    if (source) *source = @"provider-nodivider";
+    return prov;
+}
+
 static BOOL CC26FirstFreeCell(NSArray<NSValue *> *occupied, NSUInteger w, NSUInteger h,
                               NSUInteger cols, NSUInteger *outC, NSUInteger *outR) {
     if (!w || !h || w > cols) return NO;
@@ -3335,17 +3360,28 @@ static NSDictionary<NSValue *, NSArray<NSNumber *> *> *CC26DividerPlanForPass(CC
             os_log(sLog, "CC26DIAG %{public}@", diag);
         }
     }
+    NSString *orderSource = nil;
+    NSArray<NSString *> *order = CC26PageOrder(&orderSource) ?: @[];
+    // A divider counts when a module shown in Control Center comes after it, whether or not
+    // the divider itself got a view.
+    {
+        BOOL seenDivider = NO;
+        hasDivider = NO;
+        for (NSString *m in order) {
+            if (CC26IsPageDivider(m)) { seenDivider = YES; continue; }
+            if (seenDivider && rectByID[m]) { hasDivider = YES; break; }
+        }
+    }
     if (!hasDivider) return nil;
 
     // Groups in Control Center's order: modules not in the user's list (the fixed ones) first.
-    NSArray<NSString *> *order = CC26ProviderOrderedIdentifiers() ?: @[];
     NSMutableArray<NSMutableArray<NSString *> *> *groups = [NSMutableArray arrayWithObject:[NSMutableArray array]];
     for (NSString *mid in rectByID) {
         if (![order containsObject:mid] && !CC26IsPageDivider(mid)) [groups[0] addObject:mid];
     }
     for (NSString *mid in order) {
-        if (!rectByID[mid]) continue;
         if (CC26IsPageDivider(mid)) { if (groups.lastObject.count) [groups addObject:[NSMutableArray array]]; continue; }
+        if (!rectByID[mid]) continue;
         [groups.lastObject addObject:mid];
     }
 
