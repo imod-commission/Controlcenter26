@@ -624,7 +624,9 @@ static UIView *CCAShowMenu(UIView *container, NSString *kind, CGRect anchor) {
     CGFloat maxH = MAX(160.0, MIN(H - top - 24.0, floor(H * 0.78)));
     CGRect start = CGRectMake(left, top, pw, MIN(maxH, 120.0));
 
-    UIView *dim = [[UIView alloc] initWithFrame:container.bounds];
+    // the dim reaches far past the container (the page is smaller than the screen), so it never
+    // shows as a dark box around the page
+    UIView *dim = [[UIView alloc] initWithFrame:CGRectInset(container.bounds, -3000.0, -3000.0)];
     dim.tag = kCCADetailTag + 1;
     dim.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     dim.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.16];

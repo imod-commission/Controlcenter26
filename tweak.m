@@ -384,6 +384,30 @@ static CGRect CC26Hook_compactModeFrame(id self, SEL _cmd, id containerVC) {
     return r;
 }
 
+
+// CustomizeCC adds a CCCGradientView to the Control Center background at the portrait screen size
+// and never resizes it: in landscape it leaves a dark 390 pt band on the left. Keep it filling its parent.
+static void CC26FitForeignBackgrounds(UIView *root) {
+    static Class gradientCls; static dispatch_once_t once;
+    dispatch_once(&once, ^{ gradientCls = objc_getClass("CCCGradientView"); });
+    if (!gradientCls || !root) return;
+    NSMutableArray<UIView *> *queue = [NSMutableArray arrayWithObject:root];
+    NSUInteger visited = 0;
+    while (queue.count && visited++ < 400) {
+        UIView *v = queue.firstObject;
+        [queue removeObjectAtIndex:0];
+        if ([v isKindOfClass:gradientCls]) {
+            UIView *parent = v.superview;
+            if (parent && !CGRectEqualToRect(v.frame, parent.bounds)) {
+                v.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+                v.frame = parent.bounds;
+            }
+            continue;
+        }
+        if ([v isKindOfClass:UIScrollView.class]) continue;   // the background sits outside the modules
+        [queue addObjectsFromArray:v.subviews];
+    }
+}
 static void (*CC26Orig_CCUIModularControlCenterOverlayViewController_moduleCollectionViewController_willOpenExpandedModule_)(CCUIModularControlCenterOverlayViewController *, SEL, id, id);
 static void CC26Hook_CCUIModularControlCenterOverlayViewController_moduleCollectionViewController_willOpenExpandedModule_(CCUIModularControlCenterOverlayViewController *self, SEL _cmd, id collection, id module) {
     gCCAModuleExpanded = YES;
@@ -436,6 +460,7 @@ static void CC26Hook_CCUIModularControlCenterOverlayViewController_setPresentati
 
     UIView *connectivityPage = [ModuleCollection(overlay).view viewWithTag:kConnectivityPageTag];
     if (state == 1) {
+        CC26FitForeignBackgrounds(overlay.view.window ?: overlay.view);
         if (connectivityPage) { [connectivityPage.layer removeAnimationForKey:@"cc26PageFade"]; connectivityPage.hidden = NO; connectivityPage.alpha = 1.0; }
         if (!notched) {
             UIViewController *collection = ModuleCollection(overlay);
@@ -504,6 +529,7 @@ static void CC26Hook_CCUIModularControlCenterOverlayViewController_viewDidLayout
     CC26Orig_CCUIModularControlCenterOverlayViewController_viewDidLayoutSubviews(self, _cmd);
     if (gEnabled) {
         UIViewController *overlay = (UIViewController *)(id)self;
+        CC26FitForeignBackgrounds(overlay.view.window ?: overlay.view);
         [CC26.shared layoutPageIndicatorForOverlay:overlay];
         [CC26.shared adjustStatusBarForOverlay:overlay];
         CC26CenterModules(ModuleCollection(overlay).view);
