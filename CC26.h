@@ -132,6 +132,7 @@ UIImage *CC26SplitModuleGlyph(NSInteger kind, CGFloat pointSize);   // forwards 
 void CC26EmbedExpandedMediaIfNeeded(UIView *nowPlaying);                          // music module expanded -> the music page player
 UIView *CC26ModuleMaterial(void);
 NSArray *CC26ConnectivityVibrantFilters(UIView *root);
+NSArray *CC26RoundButtonFillFilters(UIView *view);
 void CC26ScaleMiniGlyphs(UIView *root, CGFloat scale);
 UIImage *CC26BundledSymbol(NSString *name, UIColor *color, BOOL hierarchical);
 UIImage *CC26SVGSymbol(NSString *name, CGFloat pointSize);

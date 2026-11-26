@@ -375,6 +375,18 @@ NSArray *CC26ConnectivityVibrantFilters(UIView *root) {
     return nil;
 }
 
+// The fill of a stock round button (the grey circle of Airplane, Wi-Fi...): a fainter vibrancy than the
+// transport glyphs', so a circle or plate drawn with it stays grey over a white wallpaper.
+NSArray *CC26RoundButtonFillFilters(UIView *view) {
+    static NSArray *cached;
+    if (cached.count) return cached;
+    UIView *root = view.window;
+    if (!root) return nil;
+    NSArray *filters = CC26ConnectivityVibrantFilters(root);
+    if (filters.count) cached = filters;
+    return filters;
+}
+
 void CC26ScaleMiniGlyphs(UIView *root, CGFloat scale) {
     if (!root) return;
     NSMutableArray<UIView *> *queue = [NSMutableArray arrayWithArray:root.subviews];
@@ -636,7 +648,10 @@ static void CC26ReplaceStockGlyph(UIView *buttonView, NSArray<NSString *> *names
         BOOL isGlyph = [NSStringFromClass(v.class) isEqualToString:@"CCUICAPackageView"] ||
                        ([v isKindOfClass:UIImageView.class] && ((UIImageView *)v).image);
         if (isGlyph) {
-            if (MAX(CGRectGetWidth(v.bounds), CGRectGetHeight(v.bounds)) <= limit || [NSStringFromClass(v.class) isEqualToString:@"CCUICAPackageView"]) v.hidden = YES;
+            // a mini tile's stock glyph is enlarged by CC26ScaleMiniGlyphs: judge it by its natural size
+            NSValue *base = objc_getAssociatedObject(v, CC26KeyMiniGlyphBaseSize);
+            CGSize size = base ? base.CGSizeValue : v.bounds.size;
+            if (MAX(size.width, size.height) <= limit || [NSStringFromClass(v.class) isEqualToString:@"CCUICAPackageView"]) v.hidden = YES;
             continue;
         }
         [queue addObjectsFromArray:v.subviews];

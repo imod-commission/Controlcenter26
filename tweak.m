@@ -538,7 +538,7 @@ static void CC26Hook_MRUArtworkView_layoutSubviews(MRUArtworkView *self, SEL _cm
         child.layer.masksToBounds = YES;
     }
     UIView *backing = view.subviews.firstObject;
-    NSArray *filters = CC26MediaMaterialFilters(view);
+    NSArray *filters = CC26RoundButtonFillFilters(view) ?: CC26MediaMaterialFilters(view);
     if (backing && filters.count) { backing.backgroundColor = UIColor.whiteColor; backing.layer.filters = filters; }
 }
 
@@ -589,9 +589,10 @@ static void CC26Hook_MRUNowPlayingHeaderView_layoutSubviews(MRUNowPlayingHeaderV
                 [routing insertSubview:material atIndex:0];
             }
             material.frame = routing.bounds;
-            if (filters.count) {
+            NSArray *fill = CC26RoundButtonFillFilters(routing) ?: filters;
+            if (fill.count) {
                 material.backgroundColor = UIColor.whiteColor;
-                material.layer.filters = filters;
+                material.layer.filters = fill;
             } else {
                 material.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.16];
                 material.layer.filters = nil;
