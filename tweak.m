@@ -388,6 +388,7 @@ static void (*CC26Orig_CCUIModularControlCenterOverlayViewController_moduleColle
 static void CC26Hook_CCUIModularControlCenterOverlayViewController_moduleCollectionViewController_willOpenExpandedModule_(CCUIModularControlCenterOverlayViewController *self, SEL _cmd, id collection, id module) {
     gCCAModuleExpanded = YES;
     UIViewController *overlay = (UIViewController *)(id)self;
+    [CC26.shared setQuickAccessButtonsHidden:YES forOverlay:overlay];
     UIView *indicator = [overlay.view viewWithTag:kPageIndicatorTag];
     [UIView animateWithDuration:0.2 animations:^{
         indicator.alpha = 0.0;
@@ -404,6 +405,7 @@ static void CC26Hook_CCUIModularControlCenterOverlayViewController_moduleCollect
     gCCAModuleExpanded = NO;
     UIViewController *overlay = (UIViewController *)(id)self;
     CC26DismissEmbeddedConnectivity(overlay);
+    [CC26.shared setQuickAccessButtonsHidden:NO forOverlay:overlay];
     dispatch_async(dispatch_get_main_queue(), ^{
         [CC26.shared layoutPageIndicatorForOverlay:overlay];
         [CC26.shared installPageIndicatorOnOverlay:overlay];

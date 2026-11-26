@@ -1,14 +1,5 @@
 #import "CC26.h"
 #import <os/log.h>
-void CCADiagFile(NSString *line) {
-    CFStringRef app = CFSTR("com.controlcenter26.diag");
-    NSArray *old = (__bridge_transfer NSArray *)CFPreferencesCopyAppValue(CFSTR("lines"), app);
-    NSMutableArray *lines = [old isKindOfClass:NSArray.class] ? [old mutableCopy] : [NSMutableArray array];
-    [lines addObject:line];
-    while (lines.count > 80) [lines removeObjectAtIndex:0];
-    CFPreferencesSetAppValue(CFSTR("lines"), (__bridge CFArrayRef)lines, app);
-    CFPreferencesAppSynchronize(app);
-}
 #import <UIKit/UIKit.h>
 #import <dlfcn.h>
 #import <objc/message.h>
@@ -173,19 +164,56 @@ static id CCAAirDropController(void) {
     return controller;
 }
 
-static void CCAOpenSettings(NSString *root) {
-    NSURL *url = [NSURL URLWithString:[@"prefs:root=" stringByAppendingString:root]];
-    Class ws = NSClassFromString(@"LSApplicationWorkspace");
-    id workspace = (ws && [ws respondsToSelector:NSSelectorFromString(@"defaultWorkspace")])
-        ? ((id (*)(Class, SEL))objc_msgSend)(ws, NSSelectorFromString(@"defaultWorkspace")) : nil;
-    SEL open = NSSelectorFromString(@"openSensitiveURL:withOptions:");
+// Called inside SpringBoard: LSApplicationWorkspace's open is synchronous, and the launch it asks for
+// is answered by SpringBoard itself, so on the main thread it stalls until a timeout. Close Control
+// Center, then open through SpringBoard's own URL path (or the workspace off the main thread).
+static void CCAOpenURLNow(NSURL *url) {
+    UIApplication *app = UIApplication.sharedApplication;
+    SEL sbOpen = NSSelectorFromString(@"applicationOpenURL:");
     @try {
-        if (workspace && [workspace respondsToSelector:open]) {
-            ((BOOL (*)(id, SEL, id, id))objc_msgSend)(workspace, open, url, nil);
+        if ([app respondsToSelector:sbOpen]) {
+            ((void (*)(id, SEL, id))objc_msgSend)(app, sbOpen, url);
             return;
         }
-        [UIApplication.sharedApplication openURL:url options:@{} completionHandler:nil];
     } @catch (__unused NSException *e) {}
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        Class ws = NSClassFromString(@"LSApplicationWorkspace");
+        id workspace = (ws && [ws respondsToSelector:NSSelectorFromString(@"defaultWorkspace")])
+            ? ((id (*)(Class, SEL))objc_msgSend)(ws, NSSelectorFromString(@"defaultWorkspace")) : nil;
+        SEL open = NSSelectorFromString(@"openSensitiveURL:withOptions:");
+        @try {
+            if (workspace && [workspace respondsToSelector:open]) {
+                ((BOOL (*)(id, SEL, id, id))objc_msgSend)(workspace, open, url, nil);
+                return;
+            }
+        } @catch (__unused NSException *e) {}
+        dispatch_async(dispatch_get_main_queue(), ^{ [app openURL:url options:@{} completionHandler:nil]; });
+    });
+}
+
+static void CCAOpenSettings(NSString *root) {
+    NSURL *url = [NSURL URLWithString:[@"prefs:root=" stringByAppendingString:root]];
+    if (!url) return;
+    Class ccc = NSClassFromString(@"SBControlCenterController");
+    id cc = nil;
+    @try {
+        if ([ccc respondsToSelector:NSSelectorFromString(@"sharedInstanceIfExists")])
+            cc = ((id (*)(Class, SEL))objc_msgSend)(ccc, NSSelectorFromString(@"sharedInstanceIfExists"));
+        else if ([ccc respondsToSelector:NSSelectorFromString(@"sharedInstance")])
+            cc = ((id (*)(Class, SEL))objc_msgSend)(ccc, NSSelectorFromString(@"sharedInstance"));
+        SEL dismissDone = NSSelectorFromString(@"dismissAnimated:completion:");
+        if (cc && [cc respondsToSelector:dismissDone]) {
+            __block BOOL opened = NO;
+            void (^openOnce)(void) = ^{ if (!opened) { opened = YES; CCAOpenURLNow(url); } };
+            ((void (*)(id, SEL, BOOL, id))objc_msgSend)(cc, dismissDone, YES, openOnce);
+            // never wait on a completion that does not come
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), openOnce);
+            return;
+        }
+        SEL dismiss = NSSelectorFromString(@"dismissAnimated:");
+        if (cc && [cc respondsToSelector:dismiss]) ((void (*)(id, SEL, BOOL))objc_msgSend)(cc, dismiss, YES);
+    } @catch (__unused NSException *e) {}
+    CCAOpenURLNow(url);
 }
 
 #pragma mark - Row
@@ -410,9 +438,6 @@ static UIColor *CCAMenuHighlight(void) {
     // fold back into the tile it grew from
     CGPoint to = CGPointMake(CGRectGetMidX(self.anchorRect), CGRectGetMidY(self.anchorRect));
     CGPoint from = self.center;
-    CCADiagFile([NSString stringWithFormat:@"close anchor=%@ center=%@ frame=%@ super=%@ superBounds=%@",
-                 NSStringFromCGRect(self.anchorRect), NSStringFromCGPoint(from), NSStringFromCGRect(self.frame),
-                 NSStringFromClass(self.superview.class), NSStringFromCGRect(self.superview.bounds)]);
     [UIView animateWithDuration:0.28 delay:0.0 options:UIViewAnimationOptionCurveEaseIn animations:^{
         self.alpha = 0.0;
         self.transform = CGAffineTransformConcat(CGAffineTransformMakeScale(0.25, 0.25),
@@ -578,11 +603,17 @@ void CC26ConnectivityDismissAllDetails(void) {
     [CCAOpenPanels() removeAllObjects];
 }
 
+// The user moved to another page: fold every open menu away, as a tap outside would.
+void CC26ConnectivityCloseAllDetails(void) {
+    for (UIView *panel in CCAOpenPanels().allObjects) {
+        if ([panel respondsToSelector:@selector(closePanel)]) [(CCADetailPanel *)panel closePanel];
+    }
+}
+
+void CC26OpenSettingsPane(NSString *root) { CCAOpenSettings(root); }
+
 static UIView *CCAShowMenu(UIView *container, NSString *kind, CGRect anchor) {
     if (!container) return nil;
-    CCADiagFile([NSString stringWithFormat:@"menu cont=%@ bounds=%@ win=%d anchor=%@ winAnchor=%@",
-                 NSStringFromClass(container.class), NSStringFromCGRect(container.bounds), container.window != nil,
-                 NSStringFromCGRect(anchor), NSStringFromCGRect(container.window ? [container convertRect:anchor toView:nil] : CGRectZero)]);
     [[container viewWithTag:kCCADetailTag + 1] removeFromSuperview];
     [[container viewWithTag:kCCADetailTag] removeFromSuperview];
     CGFloat W = CGRectGetWidth(container.bounds), H = CGRectGetHeight(container.bounds);

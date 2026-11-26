@@ -189,6 +189,7 @@
 
     if (host) {
         host.alpha = 0.0;
+        host.userInteractionEnabled = YES;
         host.transform = CGAffineTransformMakeScale(0.6, 0.6);
         [UIView animateWithDuration:0.45 delay:0.0 usingSpringWithDamping:CC26SpringDamping(0.7) initialSpringVelocity:CC26SpringVelocity(0.5) options:UIViewAnimationOptionCurveEaseOut animations:^{
             host.alpha = 1.0;
@@ -262,11 +263,17 @@
 - (void)addPressed:(UIButton *)sender {
     if (!gEnabled) return;
     Haptic();
-    UIViewController *overlay = OverlayIn(UIApplication.sharedApplication.keyWindow.rootViewController);
-    SEL sel = NSSelectorFromString(@"presentAddSheet");
-    if (overlay && [overlay respondsToSelector:sel]) {
-        ((void (*)(id, SEL))objc_msgSend)(overlay, sel);
-    }
+    CC26OpenSettingsPane(@"ControlCenter");   // Settings ▸ Control Center, where modules are added
+}
+
+// The + and power buttons step aside while a module is expanded, and come back when it closes.
+- (void)setQuickAccessButtonsHidden:(BOOL)hidden forOverlay:(UIViewController *)overlay {
+    UIView *host = [overlay.view viewWithTag:kQuickAccessTag];
+    if (!host) return;
+    host.userInteractionEnabled = !hidden;
+    [UIView animateWithDuration:hidden ? 0.2 : 0.35 delay:hidden ? 0.0 : 0.05
+                        options:UIViewAnimationOptionCurveEaseOut | UIViewAnimationOptionBeginFromCurrentState
+                     animations:^{ host.alpha = hidden ? 0.0 : 1.0; } completion:nil];
 }
 
 - (void)powerPressed:(UILongPressGestureRecognizer *)gesture {

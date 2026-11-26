@@ -34,28 +34,49 @@
 @interface CCAPageIndicator (CC26ScrollLock)
 - (void)lockScrollingForIconDrag;
 - (void)unlockScrollingForIconDrag;
+- (BOOL)pageScrollingInProgress;
 @end
 
 // While the page icons are held or dragged, nothing else may move the pages: Control Center's own
 // scroll views would shift the collection under the scrub and leave pages misplaced or gone.
 @implementation CCAPageIndicator (CC26ScrollLock)
-- (void)lockScrollingForIconDrag {
-    if (self.lockedScrollViews) return;
-    self.lockedScrollViews = [NSMutableArray array];
-    UIPanGestureRecognizer *swipe = self.swipeRecognizer;
-    if (swipe) { swipe.enabled = NO; swipe.enabled = YES; }   // cancel a swipe that is only starting
+// Control Center's scroll views: those inside the overlay and the ones it sits in (the dismiss scroll).
+- (NSArray<UIScrollView *> *)pageScrollViews {
+    NSMutableArray<UIScrollView *> *found = [NSMutableArray array];
     UIView *root = self.overlay.view;
-    if (!root) return;
+    if (!root) return found;
+    for (UIView *up = root.superview; up && up != root.window; up = up.superview) {
+        if ([up isKindOfClass:UIScrollView.class]) [found addObject:(UIScrollView *)up];
+    }
     NSMutableArray<UIView *> *queue = [NSMutableArray arrayWithObject:root];
     while (queue.count) {
         UIView *v = queue.firstObject;
         [queue removeObjectAtIndex:0];
         if (v == self) continue;
-        if ([v isKindOfClass:UIScrollView.class] && ((UIScrollView *)v).scrollEnabled) {
-            ((UIScrollView *)v).scrollEnabled = NO;   // also cancels a drag already under way
-            [self.lockedScrollViews addObject:(UIScrollView *)v];
-        }
+        if ([v isKindOfClass:UIScrollView.class]) [found addObject:(UIScrollView *)v];
         [queue addObjectsFromArray:v.subviews];
+    }
+    return found;
+}
+
+// A scroll already under way wins: stopping it mid-drag would strand its content offset.
+- (BOOL)pageScrollingInProgress {
+    if (self.swiping || self.settling) return YES;
+    for (UIScrollView *v in [self pageScrollViews]) {
+        if (v.scrollEnabled && (v.isDragging || v.isDecelerating)) return YES;
+    }
+    return NO;
+}
+
+- (void)lockScrollingForIconDrag {
+    if (self.lockedScrollViews) return;
+    self.lockedScrollViews = [NSMutableArray array];
+    UIPanGestureRecognizer *swipe = self.swipeRecognizer;
+    if (swipe) { swipe.enabled = NO; swipe.enabled = YES; }   // cancel a swipe that is only starting
+    for (UIScrollView *v in [self pageScrollViews]) {
+        if (!v.scrollEnabled) continue;
+        v.scrollEnabled = NO;
+        [self.lockedScrollViews addObject:v];
     }
 }
 
@@ -78,6 +99,7 @@ static CGFloat CC26RubberOffset(CGFloat raw, CGFloat minOff, CGFloat maxOff, CGF
 
 static void CC26NotifyPageActivated(UIView *collectionView, NSUInteger page) {
     if (!collectionView) return;
+    if ((NSInteger)page != CC26ConnectivityPageIndex()) CC26ConnectivityCloseAllDetails();   // left the page: no menu left behind
     if ((NSInteger)page == CC26ConnectivityPageIndex()) {
         CCAConnectivityPageView *conn = (CCAConnectivityPageView *)[collectionView viewWithTag:kConnectivityPageTag];
         if (conn) [conn refreshStates];
@@ -815,6 +837,7 @@ static UIImage *CC26IndicatorSymbolForPage(NSUInteger index, CGFloat pointSize) 
 - (void)buttonTouchDown:(UIButton *)sender {
     if (!gExperimentalPagingEnabled) return;
     if (self.swiping || self.settling) return;   // the pages are already being scrolled
+    if (!self.lockedScrollViews && [self pageScrollingInProgress]) return;
     if (!self.overlay || !gPagingEnabled || self.pageCount <= 1) return;
     UIViewController *collection = ModuleCollection(self.overlay);
     if (!collection.view) return;
@@ -852,6 +875,7 @@ static UIImage *CC26IndicatorSymbolForPage(NSUInteger index, CGFloat pointSize) 
     if (!self.overlay || !gPagingEnabled) return;
     if (self.dragging) return;
     if (self.swiping || self.settling) return;
+    if (!self.transitionActive && [self pageScrollingInProgress]) return;
 
     NSNumber *page = objc_getAssociatedObject(sender, @selector(tapped:));
     if (!page) return;
@@ -1024,6 +1048,7 @@ static UIImage *CC26IndicatorSymbolForPage(NSUInteger index, CGFloat pointSize) 
         if (v == self) return NO;
         NSString *name = NSStringFromClass(v.class);
         if ([v isKindOfClass:UISlider.class] ||
+            [name isEqualToString:@"CCADetailPanel"] ||   // a menu's own list scrolls; the page stays
             [name containsString:@"Slider"] ||
             [name containsString:@"Scrubber"] ||
             [name containsString:@"TimeControl"] ||
@@ -1263,6 +1288,7 @@ static UIImage *CC26IndicatorSymbolForPage(NSUInteger index, CGFloat pointSize) 
     if (gestureRecognizer == self.panRecognizer) {
         if (!gPagingEnabled || self.pageCount <= 1) return NO;
         if (self.swiping || self.settling) return NO;
+        if (!self.lockedScrollViews && [self pageScrollingInProgress]) return NO;
         UIPanGestureRecognizer *pan = (UIPanGestureRecognizer *)gestureRecognizer;
         CGPoint velocity = [pan velocityInView:self];
         return fabs(velocity.y) > fabs(velocity.x);

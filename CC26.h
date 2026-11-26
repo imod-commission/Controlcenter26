@@ -99,6 +99,8 @@ UIViewController *CC26OverlayForView(UIView *view);
 void CC26PlayOpenStretch(UIViewController *overlay);
 void CC26DismissEmbeddedConnectivity(UIViewController *overlay);
 void CC26ConnectivityDismissAllDetails(void);   // closes every open connectivity menu (CC dismissed)
+void CC26ConnectivityCloseAllDetails(void);     // folds every open connectivity menu away, animated (page changed)
+void CC26OpenSettingsPane(NSString *root);      // opens prefs:root=<root> in Settings
 extern NSUInteger gCC26ModulePages;             // module pages before the connectivity/media pages
 void CC26StripExpandedBackground(UIView *container);
 
@@ -220,6 +222,7 @@ BOOL CC26SettingsSize(NSString *mid, NSUInteger *w, NSUInteger *h);   // the siz
 - (void)animateElementsOutForOverlay:(UIViewController *)overlay;
 - (void)layoutPageIndicatorForOverlay:(UIViewController *)overlay;
 - (void)updateQuickAccessButtonsForOverlay:(UIViewController *)overlay;
+- (void)setQuickAccessButtonsHidden:(BOOL)hidden forOverlay:(UIViewController *)overlay;
 - (void)installPageIndicatorOnOverlay:(UIViewController *)overlay;
 - (void)installMediaPlayerOnCollectionView:(UIScrollView *)collectionView;
 - (void)layoutMediaPlayerForCollectionView:(UIScrollView *)collectionView;
