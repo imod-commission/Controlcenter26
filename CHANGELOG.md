@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.1
+
+### Landscape
+- Control Center pages its modules by column in landscape, like iOS 26. Swipe left or right to move between pages; it returns to the first page when you rotate.
+- The Connectivity page uses the same wide layout as the expanded Connectivity module.
+- The Music page and the expanded Music module use a wide card in landscape: artwork on the left, controls on the right.
+- Fixed the sizes of the expanded Connectivity and Music modules in landscape.
+- Fixed dark boxes behind some modules in landscape.
+- Notched screens are detected the same way in both orientations.
+
+### Connectivity module
+- Removed the extra glass from Connectivity buttons that are off.
+
+### Packaging
+- Package `com.controlcenter26` 1.1 for roothide (arm64e) and rootless (arm64 and arm64e).
+- Depends on ellekit or mobilesubstrate, CCSupport (`com.opa334.ccsupport`) and PreferenceLoader.
+
 ## 0.0.8a
 
 ### Connectivity module
