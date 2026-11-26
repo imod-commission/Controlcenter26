@@ -1,15 +1,5 @@
 #import "CC26.h"
 
-static void CC26DiagFile(NSString *line) {
-    CFStringRef app = CFSTR("com.controlcenter26.diag");
-    NSArray *old = (__bridge_transfer NSArray *)CFPreferencesCopyAppValue(CFSTR("lines"), app);
-    NSMutableArray *lines = [old isKindOfClass:NSArray.class] ? [old mutableCopy] : [NSMutableArray array];
-    [lines addObject:line];
-    while (lines.count > 80) [lines removeObjectAtIndex:0];
-    CFPreferencesSetAppValue(CFSTR("lines"), (__bridge CFArrayRef)lines, app);
-    CFPreferencesAppSynchronize(app);
-}
-
 const NSInteger CC26TagConnectivityCluster = 18005;
 const NSInteger CC26TagMediaButtonMaterial = 18009;
 const NSInteger kPageIndicatorTag = 181030;
@@ -1193,11 +1183,6 @@ void CC26ConfigureConnectivity(UIViewController *controller) {
     UIView *cluster = [root viewWithTag:CC26TagConnectivityCluster];
     NSArray<NSString *> *allClasses = @[@"CCUIConnectivityAirplaneViewController", @"CCUIConnectivityCellularDataViewController", @"CCUIConnectivityWifiViewController", @"CCUIConnectivityBluetoothViewController", @"CCUIConnectivityAirDropViewController", @"CCUIConnectivityHotspotViewController"];
     UIView *embeddedPage = sCC26EmbeddedPageRef ?: ([CC26EmbeddedHost(controller) viewWithTag:kCC26EmbeddedPageTag] ?: [root viewWithTag:kCC26EmbeddedPageTag]);
-    CC26DiagFile([NSString stringWithFormat:@"configure bounds=%@ side=%.1f gEnabled=%d embeddedPage=%d haveCompact=%d cached=%@ rootWin=%d",
-                  NSStringFromCGRect(root.bounds), side, (int)gEnabled, embeddedPage != nil, sCC26HaveCompactRect,
-                  NSStringFromCGRect(sCC26CompactWindowRect), root.window != nil]);
-    CC26DiagFile([NSString stringWithFormat:@"live=%@ containerBounds=%@", NSStringFromCGRect(CC26ModuleWindowRect(controller)),
-                  NSStringFromCGRect([CC26Ancestor(controller.view, @"CCUIContentModuleContainerView") bounds])]);
     if (side <= 0.0 || CGRectGetWidth(root.bounds) >= 190.0 || CGRectGetHeight(root.bounds) >= 190.0) {
         // expanded (long press): show the same layout as the Connectivity page
         cluster.hidden = YES;

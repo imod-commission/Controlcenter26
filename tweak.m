@@ -350,6 +350,40 @@ static CGFloat CC26Hook_CCUIConnectivityModuleViewController_preferredExpandedCo
     return MAX(original, MIN(wanted, floor(screen.height * 0.86)));
 }
 
+// Stock expands from and collapses to compactModeFrame, the layout's own rect. CC26CenterModules moves
+// every module after layout, so that rect is off by the centering shift: the module folds to the stock
+// spot, then snaps to the centred one. Answer the module's real frame instead; while the module is
+// expanded its container is out of the collection, so the last offset seen for it is used.
+static NSMutableDictionary<NSString *, NSValue *> *sCC26CompactOffsets;
+static CGRect (*CC26Orig_compactModeFrame)(id, SEL, id);
+static CGRect CC26Hook_compactModeFrame(id self, SEL _cmd, id containerVC) {
+    CGRect stock = CC26Orig_compactModeFrame(self, _cmd, containerVC);
+    if (!gEnabled) return stock;
+    NSString *mid = nil;
+    @try { mid = [containerVC valueForKey:@"moduleIdentifier"]; } @catch (__unused NSException *e) {}
+    UIView *container = nil;
+    @try { container = [[self valueForKey:@"moduleContainerViewByIdentifier"] objectForKey:mid]; } @catch (__unused NSException *e) {}
+    if (!sCC26CompactOffsets) sCC26CompactOffsets = [NSMutableDictionary dictionary];
+    CGRect r = stock;
+    // stock is in window space but leaves out the centring shift and the page shift (the collection's
+    // sublayerTransform), so on page 2+ it points below the screen. The container's window rect has both.
+    CGRect liveWin = container.window ? [container convertRect:container.bounds toView:nil] : CGRectNull;
+    BOOL live = !CGRectIsNull(liveWin) && !CGRectIsInfinite(liveWin) &&
+                fabs(CGRectGetWidth(liveWin) - CGRectGetWidth(stock)) < 1.0 &&
+                fabs(CGRectGetHeight(liveWin) - CGRectGetHeight(stock)) < 1.0;
+    if (live && mid) {
+        CGPoint off = CGPointMake(liveWin.origin.x - stock.origin.x, liveWin.origin.y - stock.origin.y);
+        if (fabs(off.x) <= 60.0) {
+            sCC26CompactOffsets[mid] = [NSValue valueWithCGPoint:off];
+            r = liveWin;
+        }
+    } else if (mid && sCC26CompactOffsets[mid]) {
+        CGPoint off = sCC26CompactOffsets[mid].CGPointValue;
+        r = CGRectOffset(stock, off.x, off.y);
+    }
+    return r;
+}
+
 static void (*CC26Orig_CCUIModularControlCenterOverlayViewController_moduleCollectionViewController_willOpenExpandedModule_)(CCUIModularControlCenterOverlayViewController *, SEL, id, id);
 static void CC26Hook_CCUIModularControlCenterOverlayViewController_moduleCollectionViewController_willOpenExpandedModule_(CCUIModularControlCenterOverlayViewController *self, SEL _cmd, id collection, id module) {
     gCCAModuleExpanded = YES;
@@ -763,14 +797,6 @@ __attribute__((constructor)) static void CC26Ctor_tweak(void) {
     @autoreleasepool {
         // Apelin's confirm_loaded looks for this marker under the package id's subsystem.
         os_log(os_log_create(APELIN_PACKAGE_ID, "tweak"), "ApelinLoaded %{public}s in %{public}s", APELIN_BUILD_ID, getprogname());
-        {
-            CFStringRef app = CFSTR("com.controlcenter26.diag");
-            NSArray *old = (__bridge_transfer NSArray *)CFPreferencesCopyAppValue(CFSTR("lines"), app);
-            NSMutableArray *lines = [old isKindOfClass:NSArray.class] ? [old mutableCopy] : [NSMutableArray array];
-            [lines addObject:[NSString stringWithFormat:@"ctor %s in %s", APELIN_BUILD_ID, getprogname()]];
-            CFPreferencesSetAppValue(CFSTR("lines"), (__bridge CFArrayRef)lines, app);
-            CFPreferencesAppSynchronize(app);
-        }
         LoadPrefs();
         CC26InstallHooks_tweak__ungrouped();
         CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL, PrefsChanged,
@@ -805,4 +831,5 @@ static void CC26InstallHooks_tweak__ungrouped(void) {
     CC26HookMessage(objc_getClass("UIViewController"), @selector(viewDidAppear:), (IMP)CC26Hook_UIViewController_viewDidAppear_, (IMP *)&CC26Orig_UIViewController_viewDidAppear_);
     CC26HookMessage(objc_getClass("UIViewController"), @selector(viewDidLayoutSubviews), (IMP)CC26Hook_UIViewController_viewDidLayoutSubviews, (IMP *)&CC26Orig_UIViewController_viewDidLayoutSubviews);
     CC26HookMessage(objc_getClass("CCUISliderModuleViewController"), @selector(viewDidLayoutSubviews), (IMP)CC26Hook_CCUISliderModuleViewController_viewDidLayoutSubviews, (IMP *)&CC26Orig_CCUISliderModuleViewController_viewDidLayoutSubviews);
+    CC26HookMessage(objc_getClass("CCUIModuleCollectionViewController"), @selector(compactModeFrameForContentModuleContainerViewController:), (IMP)CC26Hook_compactModeFrame, (IMP *)&CC26Orig_compactModeFrame);
 }
