@@ -881,23 +881,7 @@ static UIView *CC26EmbeddedHost(UIViewController *controller) {
     return overlay.view ?: controller.view;
 }
 
-// YES when a liquid-glass layer that is not ours (tag 190001) lives inside `root`
-static BOOL CC26SubtreeHasForeignGlass(UIView *root) {
-    NSMutableArray<UIView *> *queue = [NSMutableArray arrayWithObject:root];
-    int guard = 0;
-    while (queue.count && guard++ < 80) {
-        UIView *v = queue.firstObject;
-        [queue removeObjectAtIndex:0];
-        if (v.tag == 190001) continue;
-        if (v != root && CC26LayerHasLiquidGlass(v.layer)) return YES;
-        for (CALayer *sub in v.layer.sublayers) {
-            if (!sub.delegate && CC26LayerHasLiquidGlass(sub)) return YES;
-        }
-        [queue addObjectsFromArray:v.subviews];
-    }
-    return NO;
-}
-
+// Removes the glass disc this tweak put behind `host` (tag 190001), if any
 static void CC26RemoveGlass(UIView *host) {
     UIView *g = [host viewWithTag:190001];
     if (g) { g.layer.filters = nil; [g removeFromSuperview]; }
@@ -1439,17 +1423,14 @@ void CC26ConfigureConnectivity(UIViewController *controller) {
     vpnTile.frame = CGRectMake((slot % 2) * (miniCell + miniGap), (slot / 2) * (miniCell + miniGap), miniCell, miniCell);
     [cluster bringSubviewToFront:vpnTile];
 
-    // Liquid glass only on the buttons of this module, sized/rounded to each one so it
-    // follows them exactly (the glass is a subview, so it moves with its button).
+    // The stock round buttons (Airplane, Wi-Fi, AirDrop and the three mini tiles) draw their own circle:
+    // blue when on, translucent grey when off. Our glass disc sat behind it, so its edge showed as a
+    // second circle when the button was off. They keep only the stock circle; any glass left on them is removed.
     for (NSString *name in allClasses) {
         UIView *view = CC26ConnectivityChild(controller, name).view;
-        if (!view || view.hidden || view.alpha < 0.01) continue;
-        // if the stock button already got a liquid glass from LiquidAss, ours would sit on top of
-        // it (doubled glass: the glyph looks stuck on a second disc), so only add it when missing
-        if (CC26SubtreeHasForeignGlass(view)) { CC26RemoveGlass(view); continue; }
-        CGFloat dia = MIN(CGRectGetWidth(view.bounds), CGRectGetHeight(view.bounds));
-        @try { CC26LIQApplyGlass(view, dia * 0.5); } @catch (__unused NSException *e) {}
+        if (view) CC26RemoveGlass(view);
     }
+    // The VPN tile has no stock circle, so it keeps the glass.
     @try { CC26LIQApplyGlass(vpnTile, miniCell * 0.5); } @catch (__unused NSException *e) {}
 }
 
