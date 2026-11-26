@@ -1434,10 +1434,22 @@ void CC26ConfigureConnectivity(UIViewController *controller) {
     @try { CC26LIQApplyGlass(vpnTile, miniCell * 0.5); } @catch (__unused NSException *e) {}
 }
 
-static CGRect sCC26StockGrid;
-static BOOL sCC26StockGridValid = NO;
+// One measurement per orientation (0 portrait, 1 landscape), each with the screen size it was taken at:
+// a single cache kept the landscape grid after rotating back, so the music card and the expanded
+// modules were laid out on it in portrait (too big, half off the screen).
+static CGRect sCC26StockGrid[2];
+static CGSize sCC26StockGridScreen[2];
+static BOOL sCC26StockGridValid[2] = { NO, NO };
 
-CGRect CC26StockGridRect(void) { return sCC26StockGridValid ? sCC26StockGrid : CGRectNull; }
+static NSUInteger CC26StockGridSlot(CGSize screen) { return screen.width > screen.height ? 1 : 0; }
+
+CGRect CC26StockGridRect(void) {
+    CGSize s = UIScreen.mainScreen.bounds.size;
+    NSUInteger i = CC26StockGridSlot(s);
+    if (!sCC26StockGridValid[i]) return CGRectNull;
+    if (fabs(sCC26StockGridScreen[i].width - s.width) > 0.5 || fabs(sCC26StockGridScreen[i].height - s.height) > 0.5) return CGRectNull;
+    return sCC26StockGrid[i];
+}
 
 // The pages (connectivity, media) are laid out on the exact rectangle the stock modules occupy on
 // page 0, so the distance to the status row, to the screen edges and to the page icons is the same
@@ -1470,8 +1482,10 @@ void CC26UpdateStockGrid(UIViewController *overlay) {
     CGFloat w = CGRectGetWidth(bounds), h = CGRectGetHeight(bounds);
     if (w < screen.size.width * 0.75 || w > screen.size.width) return;
     if (h < screen.size.height * 0.45 || CGRectGetMinY(bounds) < 40.0 || CGRectGetMaxY(bounds) > screen.size.height) return;
-    sCC26StockGrid = bounds;
-    sCC26StockGridValid = YES;
+    NSUInteger slot = CC26StockGridSlot(screen.size);
+    sCC26StockGrid[slot] = bounds;
+    sCC26StockGridScreen[slot] = screen.size;
+    sCC26StockGridValid[slot] = YES;
 }
 
 CGRect CC26VisibleModuleBounds(UIViewController *overlay) {

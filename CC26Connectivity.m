@@ -460,6 +460,15 @@ typedef NS_ENUM(NSInteger, CCAConnectivityTileStyle) {
 // reference layout, in px of the 576px wide reference screenshot (content is 451px wide)
 static const CGFloat kRefW = 451.0;
 static const CGFloat kRefH = 808.0;
+// landscape (expanded module only): the three pills on the left, the 2x2 round tiles on the right,
+// so the layout fits the short screen at a usable size instead of shrinking the tall one
+static const CGFloat kRefWL = 925.0;
+static const CGFloat kRefHL = 452.0;
+
+static BOOL CC26ConnectivityWide(void) {
+    CGSize s = UIScreen.mainScreen.bounds.size;
+    return s.width > s.height;
+}
 
 @interface CCAConnectivityPageView ()
 @property (nonatomic, strong) NSArray<CCAConnectivityTile *> *tiles;
@@ -542,10 +551,21 @@ static const CGFloat kRefH = 808.0;
 
 CGFloat CC26ConnectivityExpandedHeightForWidth(CGFloat width) {
     const CGFloat pad = 12.0;
+    if (CC26ConnectivityWide()) return ceil((width - pad * 2.0) / kRefWL * kRefHL + pad * 2.0);
     return ceil((width - pad * 2.0) / kRefW * kRefH + pad * 2.0);
 }
 
+- (BOOL)usesWideLayout {
+    return self.embedded && CC26ConnectivityWide();
+}
+
 - (CGFloat)contentWidthForWidth:(CGFloat)width {
+    if (self.embedded && [self usesWideLayout]) {
+        const CGFloat pad = 12.0;
+        CGFloat screenH = CGRectGetHeight(UIScreen.mainScreen.bounds);
+        CGFloat byScreen = (screenH - 110.0 - pad * 2.0) / kRefHL * kRefWL;
+        return floor(MAX(1.0, MIN(width - pad * 2.0, byScreen)));
+    }
     if (self.embedded) {
         const CGFloat pad = 12.0;
         // fit the module WIDTH (like iOS 26: about 80% of the screen). The stock box is shorter
@@ -572,16 +592,19 @@ CGFloat CC26ConnectivityExpandedHeightForWidth(CGFloat width) {
 }
 
 - (CGFloat)preferredHeightForWidth:(CGFloat)width {
+    if ([self usesWideLayout]) return ceil([self contentWidthForWidth:width] / kRefWL * kRefHL);
     return ceil([self contentWidthForWidth:width] / kRefW * kRefH);
 }
 
 - (void)layoutSubviews {
     [super layoutSubviews];
+    BOOL wide = [self usesWideLayout];
+    CGFloat refW = wide ? kRefWL : kRefW, refH = wide ? kRefHL : kRefH;
     CGFloat w = CGRectGetWidth(self.bounds);
     CGFloat contentW = [self contentWidthForWidth:w];
-    CGFloat k = contentW / kRefW;
+    CGFloat k = contentW / refW;
     CGFloat x0 = floor((w - contentW) * 0.5);
-    CGFloat y0 = self.embedded ? floor((CGRectGetHeight(self.bounds) - contentW / kRefW * kRefH) * 0.5) : 0.0;
+    CGFloat y0 = self.embedded ? floor((CGRectGetHeight(self.bounds) - contentW / refW * refH) * 0.5) : 0.0;
     CGFloat ky = k;                                      // same scale both ways: nothing gets squashed
     if (!self.embedded && self.fitsGrid) y0 = 0.0;      // starts at the stock top, like iOS 26
 
@@ -595,10 +618,20 @@ CGFloat CC26ConnectivityExpandedHeightForWidth(CGFloat width) {
         {  0, 593, 451,  97},   // Hotspot
         {  0, 711, 451,  97},   // VPN
     };
+    static const CGFloat wideFrames[7][4] = {
+        {  0,  59, 451,  96},   // Airplane
+        {474,   0, 214, 215},   // Wi-Fi
+        {711,   0, 214, 215},   // AirDrop
+        {474, 237, 214, 215},   // Cellular
+        {711, 237, 214, 215},   // Bluetooth
+        {  0, 177, 451,  97},   // Hotspot
+        {  0, 296, 451,  97},   // VPN
+    };
+    const CGFloat (*f)[4] = wide ? wideFrames : frames;
     [self.tiles enumerateObjectsUsingBlock:^(CCAConnectivityTile *tile, NSUInteger index, BOOL *stop) {
         if (index >= 7) return;
-        CGRect frame = CGRectMake(x0 + floor(frames[index][0] * k), y0 + floor(frames[index][1] * ky),
-                                  floor(frames[index][2] * k), floor(frames[index][3] * ky));
+        CGRect frame = CGRectMake(x0 + floor(f[index][0] * k), y0 + floor(f[index][1] * ky),
+                                  floor(f[index][2] * k), floor(f[index][3] * ky));
         // bounds/center (not frame) so a tile mid-bounce keeps its transform
         tile.bounds = CGRectMake(0.0, 0.0, frame.size.width, frame.size.height);
         tile.center = CGPointMake(CGRectGetMidX(frame), CGRectGetMidY(frame));
