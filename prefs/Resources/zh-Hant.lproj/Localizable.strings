@@ -14,7 +14,7 @@
 "Respring" = "重新啟動 SpringBoard";
 "CC26Anim gives you better animation when holding down the pager indicator and better animation in edit mode, disable if you're experiencing bugs but you will lose holding down functionality when doing so." = "CC26Anim 可改善長按頁面指示器時以及編輯模式中的動畫。如遇到問題可將其關閉，但關閉後將無法使用長按功能。";
 "lets you edit the Control Center module by resizing it, or repositioning module, thats it. It may be unstable.\n\nFYI: if you have home buttoned iphone, make sure you have more than 10 control center module" = "可調整控制中心模組的大小或重新排列模組。可能不穩定。\n\n提示：如果你的 iPhone 有主畫面按鈕，請確保控制中心模組多於 10 個。";
-"Made by Lionel and Pala\n\nBased on CCock18 by pawxed (Max)" = "由 Lionel 和 Pala 製作\n\n以 pawxed（Max）的 CCock18 為基礎";
+"Made by Lionel, Pala and imod_commission\n\nBased on CCock18 by pawxed (Max)" = "由 Lionel、Pala 和 imod_commission 製作\n\n以 pawxed（Max）的 CCock18 為基礎";
 "Copy Stock Layout" = "拷貝標準佈局";
 "Gives every module its stock iOS size and places them in Control Center's order, so you start from the default layout. Your current positions and sizes are replaced. Needs CC26Edit on." = "將所有模組設為 iOS 標準尺寸，並依控制中心的順序排列，讓你從預設佈局開始。目前的位置和尺寸會被取代。需要開啟 CC26Edit。";
 "Replace your layout with the stock Control Center layout?" = "要用控制中心的標準佈局取代目前的佈局嗎？";
