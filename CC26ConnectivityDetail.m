@@ -309,6 +309,7 @@ static UIColor *CCAMenuHighlight(void) {
 @property (nonatomic, assign) BOOL glassLive;
 @property (nonatomic, copy) NSString *kind;            // wifi / bluetooth / airdrop
 @property (nonatomic, copy) void (^onClose)(void);
+@property (nonatomic) CGRect anchorRect;   // the pressed tile, in the panel's superview coordinates
 @property (nonatomic, strong) UILabel *titleLabel;
 @property (nonatomic, strong) UIScrollView *scroll;
 @property (nonatomic, strong) UIActivityIndicatorView *spinner;
@@ -396,9 +397,13 @@ static UIColor *CCAMenuHighlight(void) {
     self.closing = YES;
     void (^close)(void) = self.onClose;
     self.generation++;
-    [UIView animateWithDuration:0.2 animations:^{
+    // fold back into the tile it grew from
+    CGPoint to = CGPointMake(CGRectGetMidX(self.anchorRect), CGRectGetMidY(self.anchorRect));
+    CGPoint from = self.center;
+    [UIView animateWithDuration:0.28 delay:0.0 options:UIViewAnimationOptionCurveEaseIn animations:^{
         self.alpha = 0.0;
-        self.transform = CGAffineTransformConcat(CGAffineTransformMakeScale(0.9, 0.9), CGAffineTransformMakeTranslation(0.0, -6.0));
+        self.transform = CGAffineTransformConcat(CGAffineTransformMakeScale(0.25, 0.25),
+                                                 CGAffineTransformMakeTranslation(to.x - from.x, to.y - from.y));
     } completion:^(BOOL finished) {
         [self removeFromSuperview];
         if (close) close();
@@ -581,6 +586,7 @@ static UIView *CCAShowMenu(UIView *container, NSString *kind, CGRect anchor) {
 
     __weak UIView *weakDim = dim;
     CCADetailPanel *panel = [[CCADetailPanel alloc] initWithKind:kind frame:start onClose:^{ [weakDim removeFromSuperview]; }];
+    panel.anchorRect = anchor;
     panel.maxHeight = maxH;
     panel.baseTop = top;
     [container addSubview:panel];

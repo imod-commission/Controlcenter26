@@ -709,7 +709,7 @@ CGFloat CC26ConnectivityExpandedHeightForWidth(CGFloat width) {
         CC26FireStockLongPress(stockController, name);
         return;
     }
-    CC26ConnectivityShowDetail(self, kind, tile.frame);   // the menu grows out of the pressed tile
+    CC26ConnectivityShowDetail(self, kind, [tile convertRect:tile.bounds toView:self]);   // the menu grows out of the pressed tile, in the page's coordinates
 }
 
 - (void)tileTapped:(CCAConnectivityTile *)tile {

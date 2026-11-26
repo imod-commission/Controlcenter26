@@ -3338,28 +3338,6 @@ static NSDictionary<NSValue *, NSArray<NSNumber *> *> *CC26DividerPlanForPass(CC
         rectByID[mid] = [NSValue value:&cr withObjCType:@encode(CC26Rect)];
         if (CC26IsPageDivider(mid)) hasDivider = YES;
     }
-    {
-        static NSString *sLastDiag = nil;
-        NSArray<NSString *> *ord = CC26ProviderOrderedIdentifiers();
-        NSMutableArray *divs = [NSMutableArray array];
-        for (NSString *m in ord) if (CC26IsPageDivider(m)) [divs addObject:m];
-        NSDictionary *containers = nil;
-        @try { containers = [(id)col valueForKey:@"moduleContainerViewByIdentifier"]; } @catch (__unused NSException *e) {}
-        NSMutableArray *cdivs = [NSMutableArray array];
-        for (NSString *m in containers) if (CC26IsPageDivider(m)) [cdivs addObject:m];
-        NSString *diag = [NSString stringWithFormat:@"pages: lv=%s sub0=%s subviews=%lu mids=%lu hasDivider=%d order=%lu orderDivs=%@ containers=%lu containerDivs=%@",
-                          object_getClassName(layoutView),
-                          [(UIView *)layoutView subviews].count ? object_getClassName([(UIView *)layoutView subviews][0]) : "-",
-                          (unsigned long)[(UIView *)layoutView subviews].count, (unsigned long)rectByID.count, hasDivider,
-                          (unsigned long)ord.count, divs, (unsigned long)containers.count, cdivs];
-        static CFAbsoluteTime sLastAt = 0;
-        if (![diag isEqualToString:sLastDiag] || CFAbsoluteTimeGetCurrent() - sLastAt > 3.0) {
-            sLastAt = CFAbsoluteTimeGetCurrent();
-            sLastDiag = diag;
-            static os_log_t sLog; if (!sLog) sLog = os_log_create("com.controlcenter26", "pages");
-            os_log(sLog, "CC26DIAG %{public}@", diag);
-        }
-    }
     NSString *orderSource = nil;
     NSArray<NSString *> *order = CC26PageOrder(&orderSource) ?: @[];
     // A divider counts when a module shown in Control Center comes after it, whether or not
