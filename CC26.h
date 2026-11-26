@@ -150,6 +150,7 @@ CGFloat CC26ConnectivityExpandedHeightForWidth(CGFloat width);
 CGRect CC26VisibleModuleBounds(UIViewController *overlay);
 void CC26UpdateStockGrid(UIViewController *overlay);   // remembers where the stock module grid sits (window coordinates)
 CGRect CC26StockGridRect(void);                         // CGRectNull until it has been measured
+CGRect CC26LandscapeCardRect(BOOL media);               // landscape page / expanded card, screen coordinates
 // Module sizes from Settings ▸ Module Sizes (CC26Sizes.m).
 void CC26NoteModuleSeen(NSString *mid, NSUInteger w, NSUInteger h);   // lists the module with its stock size
 BOOL CC26SettingsSize(NSString *mid, NSUInteger *w, NSUInteger *h);   // the size chosen in Settings, if any

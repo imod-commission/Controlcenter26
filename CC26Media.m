@@ -411,6 +411,7 @@ static void InitMediaRemote(void) {
     CGFloat w = CGRectGetWidth(self.bounds);
     CGFloat h = CGRectGetHeight(self.bounds);
     if (w < 1.0 || h < 1.0) return;
+    if (w > h * 1.25) { [self layoutWideWithWidth:w height:h]; return; }
 
     // iOS 26 style: the big media card is much rounder than a regular module (~15% of the width).
     // Every other layer (material, backing, glass) copies this radius, so only it is set here.
@@ -547,6 +548,90 @@ static void InitMediaRemote(void) {
 
     UIImageSymbolConfiguration *sideConfig = [UIImageSymbolConfiguration configurationWithPointSize:w * 0.068 weight:UIImageSymbolWeightSemibold];
     UIImageSymbolConfiguration *playConfig = [UIImageSymbolConfiguration configurationWithPointSize:w * 0.098 weight:UIImageSymbolWeightSemibold];
+    [self.prevButton setImage:[UIImage systemImageNamed:@"backward.fill" withConfiguration:sideConfig] forState:UIControlStateNormal];
+    [self.nextButton setImage:[UIImage systemImageNamed:@"forward.fill" withConfiguration:sideConfig] forState:UIControlStateNormal];
+    NSString *symbol = self.isPlaying ? @"pause.fill" : @"play.fill";
+    [self.playPauseButton setImage:[UIImage systemImageNamed:symbol withConfiguration:playConfig] forState:UIControlStateNormal];
+}
+
+// Landscape card (wider than tall): artwork on the left, the text and every control in a column
+// on the right, sized by the card height so nothing is shrunk to the portrait ratio.
+- (void)layoutWideWithWidth:(CGFloat)w height:(CGFloat)h {
+    CGFloat radius = floor(MIN(h * 0.2, w * 0.115));
+    if (fabs(self.layer.cornerRadius - radius) > 0.5) self.layer.cornerRadius = radius;
+    self.layer.cornerCurve = kCACornerCurveContinuous;
+    self.blurView.layer.cornerRadius = radius;
+    self.backingView.frame = self.bounds;
+    self.backingView.layer.cornerRadius = radius;
+
+    CGFloat pad = floor(h * 0.09);
+    CGFloat art = MIN(h - pad * 2.0, floor(w * 0.45));
+    self.artworkContainer.frame = CGRectMake(pad, floor((h - art) * 0.5), art, art);
+    self.artworkContainer.layer.cornerRadius = art * 0.06;
+    self.artworkView.frame = self.artworkContainer.bounds;
+
+    CGFloat x = pad + art + pad;
+    CGFloat colW = MAX(1.0, w - x - pad);
+    CGFloat midX = x + colW * 0.5;
+
+    CGFloat titleH = h * 0.085, artistH = h * 0.065;
+    self.titleLabel.frame = CGRectMake(x, pad, colW, titleH);
+    self.titleLabel.font = [UIFont systemFontOfSize:h * 0.066 weight:UIFontWeightBold];
+    self.artistLabel.frame = CGRectMake(x, pad + titleH, colW, artistH);
+    self.artistLabel.font = [UIFont systemFontOfSize:h * 0.050 weight:UIFontWeightRegular];
+
+    CGFloat trackH = MAX(4.0, h * 0.025);
+    CGFloat py = floor(h * 0.33);
+    self.progressTrack.frame = CGRectMake(x, py, colW, trackH);
+    self.progressTrack.layer.cornerRadius = trackH * 0.5;
+    CGFloat pct = MIN(1.0, MAX(0.0, self.progressPct));
+    self.progressFill.frame = CGRectMake(0, 0, colW * pct, trackH);
+    self.progressFill.layer.cornerRadius = trackH * 0.5;
+
+    CGFloat timeH = h * 0.055, timeW = colW * 0.4;
+    CGFloat ty = py + trackH + h * 0.012;
+    self.elapsedLabel.frame = CGRectMake(x, ty, timeW, timeH);
+    self.remainingLabel.frame = CGRectMake(x + colW - timeW, ty, timeW, timeH);
+    self.elapsedLabel.font = [UIFont systemFontOfSize:h * 0.042 weight:UIFontWeightMedium];
+    self.remainingLabel.font = [UIFont systemFontOfSize:h * 0.042 weight:UIFontWeightMedium];
+
+    CGFloat playSize = h * 0.19, sideSize = h * 0.165, gap = MIN(colW * 0.09, h * 0.09);
+    CGFloat cy = h * 0.545;
+    CGFloat totalW = sideSize * 2.0 + playSize + gap * 2.0;
+    CGFloat cx = midX - totalW * 0.5;
+    self.prevButton.frame = CGRectMake(cx, cy - sideSize * 0.5, sideSize, sideSize);
+    self.playPauseButton.frame = CGRectMake(cx + sideSize + gap, cy - playSize * 0.5, playSize, playSize);
+    self.nextButton.frame = CGRectMake(cx + sideSize + gap + playSize + gap, cy - sideSize * 0.5, sideSize, sideSize);
+
+    CGFloat volIcon = h * 0.075, volGap = h * 0.03, vy = h * 0.725;
+    self.decreaseVolumeIcon.frame = CGRectMake(x, vy - volIcon * 0.5, volIcon, volIcon);
+    self.increaseVolumeIcon.frame = CGRectMake(x + colW - volIcon, vy - volIcon * 0.5, volIcon, volIcon);
+    CGFloat trackX = x + volIcon + volGap;
+    CGFloat trackW = MAX(1.0, colW - (volIcon + volGap) * 2.0);
+    self.volumeTrack.frame = CGRectMake(trackX, vy - trackH * 0.5, trackW, trackH);
+    self.volumeTrack.layer.cornerRadius = trackH * 0.5;
+    float vol = [[AVAudioSession sharedInstance] outputVolume];
+    vol = MIN(1.0f, MAX(0.0f, vol));
+    self.volumeFill.frame = CGRectMake(0, 0, trackW * vol, trackH);
+    self.volumeFill.layer.cornerRadius = trackH * 0.5;
+    UIImageSymbolConfiguration *volConfig = [UIImageSymbolConfiguration configurationWithPointSize:volIcon * 0.85 weight:UIImageSymbolWeightMedium];
+    self.decreaseVolumeIcon.image = [UIImage systemImageNamed:@"speaker.wave.1.fill" withConfiguration:volConfig];
+    self.increaseVolumeIcon.image = [UIImage systemImageNamed:@"speaker.wave.3.fill" withConfiguration:volConfig];
+
+    CGFloat airplayH = h * 0.1;
+    self.airplayLabel.font = [UIFont systemFontOfSize:h * 0.045 weight:UIFontWeightMedium];
+    CGSize fit = [self.airplayLabel sizeThatFits:CGSizeMake(colW, airplayH)];
+    CGFloat iconSize = airplayH * 0.55, iconGap = h * 0.02, hPad = airplayH * 0.36;
+    CGFloat pillW = MIN(colW, hPad + iconSize + iconGap + fit.width + hPad);
+    self.airplayPill.frame = CGRectMake(midX - pillW * 0.5, h - pad - airplayH, pillW, airplayH);
+    self.airplayPill.layer.cornerRadius = airplayH * 0.5;
+    self.airplayIconView.frame = CGRectMake(hPad, (airplayH - iconSize) * 0.5, iconSize, iconSize);
+    self.airplayLabel.frame = CGRectMake(hPad + iconSize + iconGap, 0, fit.width, airplayH);
+    UIImageSymbolConfiguration *airplayConfig = [UIImageSymbolConfiguration configurationWithPointSize:iconSize * 0.95 weight:UIImageSymbolWeightSemibold];
+    self.airplayIconView.image = [[UIImage systemImageNamed:@"airplayaudio"] imageByApplyingSymbolConfiguration:airplayConfig];
+
+    UIImageSymbolConfiguration *sideConfig = [UIImageSymbolConfiguration configurationWithPointSize:sideSize * 0.5 weight:UIImageSymbolWeightSemibold];
+    UIImageSymbolConfiguration *playConfig = [UIImageSymbolConfiguration configurationWithPointSize:playSize * 0.63 weight:UIImageSymbolWeightSemibold];
     [self.prevButton setImage:[UIImage systemImageNamed:@"backward.fill" withConfiguration:sideConfig] forState:UIControlStateNormal];
     [self.nextButton setImage:[UIImage systemImageNamed:@"forward.fill" withConfiguration:sideConfig] forState:UIControlStateNormal];
     NSString *symbol = self.isPlaying ? @"pause.fill" : @"play.fill";

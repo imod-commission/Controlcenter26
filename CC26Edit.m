@@ -3416,9 +3416,78 @@ static NSDictionary<NSValue *, NSArray<NSNumber *> *> *CC26DividerPlanForPass(CC
     return sPlan;
 }
 
+// Columns one landscape page shows: what fits between the safe-area insets, leaving room for
+// the page indicator on the right.
+static NSUInteger CC26LandscapeColumnsPerPage(UIViewController *ov) {
+    CGFloat width = CGRectGetWidth(UIScreen.mainScreen.bounds);
+    UIEdgeInsets safe = ov.view.window ? ov.view.window.safeAreaInsets : UIEdgeInsetsZero;
+    CGFloat step = gCC26GridCell + gCC26GridGap;
+    if (step < 1.0) step = kCC26Step;
+    CGFloat usable = width - safe.left - safe.right - 64.0 + gCC26GridGap;
+    NSInteger cols = (NSInteger)floor(usable / step);
+    return (NSUInteger)MIN(MAX(cols, (NSInteger)4), (NSInteger)12);
+}
+
+// Landscape, iOS 26 style: the stock grid scrolls sideways; here it is cut into pages of the
+// columns that fit the screen (no module split), stacked one PageSpan() below the other like the
+// portrait pages. subview → @[col, page, row]; page dividers map to @[] (hidden).
+static NSDictionary<NSValue *, NSArray<NSNumber *> *> *CC26LandscapePlanForPass(CCUIModuleCollectionViewController *col, id layoutView) {
+    static NSDictionary<NSValue *, NSArray<NSNumber *> *> *sPlan = nil;
+    static BOOL sValid = NO;
+    if (sValid) return sPlan;
+    sPlan = nil;
+    sValid = YES;
+    dispatch_async(dispatch_get_main_queue(), ^{ sValid = NO; });
+    if (!gPagingEnabled || ![layoutView isKindOfClass:UIView.class]) return nil;
+
+    NSMutableArray<NSValue *> *views = [NSMutableArray array];
+    NSMutableArray<NSValue *> *stock = [NSMutableArray array];
+    NSMutableArray<NSValue *> *transposed = [NSMutableArray array];
+    NSMutableDictionary<NSValue *, NSArray<NSNumber *> *> *plan = [NSMutableDictionary dictionary];
+    for (UIView *v in [(UIView *)layoutView subviews]) {
+        CCUILayoutRect lr = CC26Orig_CCUIModuleCollectionViewController_layoutView_layoutRectForSubview_(
+            col, @selector(layoutView:layoutRectForSubview:), layoutView, v);
+        if (!lr.size.width || !lr.size.height) continue;
+        NSString *mid = CC26MidForSubview(col, v);
+        if (CC26IsPageDivider(mid)) { plan[[NSValue valueWithNonretainedObject:v]] = @[]; continue; }
+        CC26Rect cr = {lr.origin.x, lr.origin.y, lr.size.width, lr.size.height};
+        CC26Rect tr = {lr.origin.y, lr.origin.x, lr.size.height, lr.size.width};
+        [views addObject:[NSValue valueWithNonretainedObject:v]];
+        [stock addObject:[NSValue value:&cr withObjCType:@encode(CC26Rect)]];
+        [transposed addObject:[NSValue value:&tr withObjCType:@encode(CC26Rect)]];
+    }
+    if (!views.count) return nil;
+    UIViewController *ov = CC26OverlayForView(((UIViewController *)col).view);
+    NSUInteger perPage = CC26LandscapeColumnsPerPage(ov);
+    NSArray<NSNumber *> *breaks = CC26PageBreaks(transposed, perPage);
+    for (NSUInteger i = 0; i < views.count; i++) {
+        CC26Rect cr = {};
+        [stock[i] getValue:&cr];
+        NSUInteger column = 0;
+        NSUInteger page = CC26PageForStockRow(breaks, cr.c, &column);
+        plan[views[i]] = @[@(column), @(page), @(cr.r)];
+    }
+    sPlan = plan;
+    CC26SetModulePages(breaks.count);
+    return sPlan;
+}
+
 static CCUILayoutRect CC26Hook_CCUIModuleCollectionViewController_layoutView_layoutRectForSubview_(CCUIModuleCollectionViewController *self, SEL _cmd, id layoutView, UIView * subview) {
     CCUILayoutRect r = CC26Orig_CCUIModuleCollectionViewController_layoutView_layoutRectForSubview_(self, _cmd, layoutView, subview);
-    if (CC26IsLandscape()) return r;
+    if (CC26IsLandscape()) {
+        NSDictionary<NSValue *, NSArray<NSNumber *> *> *plan = CC26LandscapePlanForPass(self, layoutView);
+        NSArray<NSNumber *> *p = plan[[NSValue valueWithNonretainedObject:subview]];
+        if (!p) return r;
+        BOOL divider = p.count == 0;
+        if (subview.hidden != divider) subview.hidden = divider;
+        if (divider) { r.origin.x = 0; r.origin.y = 0; r.size.width = 1; r.size.height = 1; return r; }
+        CGFloat step = gCC26GridCell + gCC26GridGap;
+        NSUInteger spanRows = step > 1.0 ? (NSUInteger)llround(PageSpan() / step) : 5;
+        if (spanRows < 4) spanRows = 4;
+        r.origin.x = p[0].unsignedIntegerValue;
+        r.origin.y = p[1].unsignedIntegerValue * spanRows + p[2].unsignedIntegerValue;
+        return r;
+    }
     gCC26LayoutSawEdit = CC26EditAllowed();
     gCC26LayoutSeen = YES;
     if (!gCC26LayoutSawEdit) {

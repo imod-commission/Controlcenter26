@@ -556,11 +556,11 @@ CGFloat CC26ConnectivityExpandedHeightForWidth(CGFloat width) {
 }
 
 - (BOOL)usesWideLayout {
-    return self.embedded && CC26ConnectivityWide();
+    return CC26ConnectivityWide();   // landscape: the expanded module and the page alike
 }
 
 - (CGFloat)contentWidthForWidth:(CGFloat)width {
-    if (self.embedded && [self usesWideLayout]) {
+    if ([self usesWideLayout]) {
         const CGFloat pad = 12.0;
         CGFloat screenH = CGRectGetHeight(UIScreen.mainScreen.bounds);
         CGFloat byScreen = (screenH - 110.0 - pad * 2.0) / kRefHL * kRefWL;
@@ -604,9 +604,9 @@ CGFloat CC26ConnectivityExpandedHeightForWidth(CGFloat width) {
     CGFloat contentW = [self contentWidthForWidth:w];
     CGFloat k = contentW / refW;
     CGFloat x0 = floor((w - contentW) * 0.5);
-    CGFloat y0 = self.embedded ? floor((CGRectGetHeight(self.bounds) - contentW / refW * refH) * 0.5) : 0.0;
+    CGFloat y0 = (self.embedded || wide) ? floor((CGRectGetHeight(self.bounds) - contentW / refW * refH) * 0.5) : 0.0;
     CGFloat ky = k;                                      // same scale both ways: nothing gets squashed
-    if (!self.embedded && self.fitsGrid) y0 = 0.0;      // starts at the stock top, like iOS 26
+    if (!self.embedded && !wide && self.fitsGrid) y0 = 0.0;      // starts at the stock top, like iOS 26
 
     // {x, y, w, h} in reference px, same order as the spec above
     static const CGFloat frames[7][4] = {

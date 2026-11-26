@@ -1107,9 +1107,21 @@ static UIView *CC26CompactHit(UIView *root, NSInteger index, CGRect frame, NSStr
     return hit;
 }
 
+// Landscape: the connectivity page / music page and their expanded modules share one wide rectangle
+// (screen coordinates) instead of the portrait card shrunk to the short screen.
+CGRect CC26LandscapeCardRect(BOOL media) {
+    CGRect s = UIScreen.mainScreen.bounds;
+    CGFloat W = CGRectGetWidth(s), H = CGRectGetHeight(s);
+    CGFloat h = MAX(160.0, H - 110.0);
+    CGFloat w = floor(W * 0.80) + 24.0;
+    if (media) w = MIN(floor(W * 0.80), floor(h * 2.1));
+    return CGRectMake(floor((W - w) * 0.5), 70.0, w, h);
+}
+
 // Same rectangle as the music page card: the 451:808 layout on the stock module grid.
 static CGRect CC26MediaCardRectInWindow(UIWindow *window) {
     CGRect screen = window.bounds;
+    if (CGRectGetWidth(screen) > CGRectGetHeight(screen)) return CC26LandscapeCardRect(YES);
     CGRect grid = CC26StockGridRect();
     if (CGRectIsNull(grid)) {
         CGFloat w = floor(CGRectGetWidth(screen) * 0.86);

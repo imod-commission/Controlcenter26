@@ -249,8 +249,10 @@ static void CC26CenterModules(UIView *collection) {
         maxX = MAX(maxX, CGRectGetMaxX(r));
     }
     if (minX > maxX) return;
-    CGFloat dx = round((CGRectGetWidth(UIScreen.mainScreen.bounds) - (minX + maxX)) * 0.5);
-    if (fabs(dx) < 1.0 || fabs(dx) > 60.0) return;
+    CGSize screen = UIScreen.mainScreen.bounds.size;
+    CGFloat dx = round((screen.width - (minX + maxX)) * 0.5);
+    CGFloat maxShift = screen.width > screen.height ? 400.0 : 60.0;   // landscape pages are narrower than the stock grid
+    if (fabs(dx) < 1.0 || fabs(dx) > maxShift) return;
     for (UIView *m in mods) m.center = CGPointMake(m.center.x + dx, m.center.y);
 }
 
@@ -315,6 +317,21 @@ static void CC26Hook_CCUIModuleCollectionView_layoutSubviews(CCUIModuleCollectio
     if (fabs(scroll.contentOffset.x) > 0.25 || fabs(scroll.contentOffset.y) > 0.25) {
         [scroll setContentOffset:CGPointZero animated:NO];
     }
+    // Landscape pages vertically now: the Control Center's own scroll view must not scroll sideways.
+    if (gPagingEnabled && CGRectGetWidth(bounds) > 1.0) {
+        CGSize scr = UIScreen.mainScreen.bounds.size;
+        if (scr.width > scr.height) {
+            for (UIView *v = self.superview; v; v = v.superview) {
+                if (![v isKindOfClass:UIScrollView.class]) continue;
+                UIScrollView *outer = (UIScrollView *)v;
+                CGFloat w = CGRectGetWidth(outer.bounds);
+                if (outer.contentSize.width > w + 0.5) outer.contentSize = CGSizeMake(w, outer.contentSize.height);
+                if (fabs(outer.contentOffset.x) > 0.25) outer.contentOffset = CGPointMake(0.0, outer.contentOffset.y);
+                outer.alwaysBounceHorizontal = NO;
+                break;
+            }
+        }
+    }
 
     BOOL notched = CC26IsNotchedScreen();
     if (!notched && !gPagerScrubbing) {
@@ -373,7 +390,8 @@ static CGRect CC26Hook_compactModeFrame(id self, SEL _cmd, id containerVC) {
                 fabs(CGRectGetHeight(liveWin) - CGRectGetHeight(stock)) < 1.0;
     if (live && mid) {
         CGPoint off = CGPointMake(liveWin.origin.x - stock.origin.x, liveWin.origin.y - stock.origin.y);
-        if (fabs(off.x) <= 60.0) {
+        CGSize scr = UIScreen.mainScreen.bounds.size;
+        if (fabs(off.x) <= (scr.width > scr.height ? 400.0 : 60.0)) {
             sCC26CompactOffsets[mid] = [NSValue valueWithCGPoint:off];
             r = liveWin;
         }

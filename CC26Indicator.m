@@ -342,27 +342,36 @@ static UIImage *CC26IndicatorSymbolForPage(NSUInteger index, CGFloat pointSize) 
 }
 
 - (void)syncLandscapeState {
+    // Landscape pages like portrait (iOS 26); a rotation goes back to the first page.
     BOOL landscape = CC26IndicatorIsLandscape();
-    if (landscape == self.suspendedForLandscape) return;
-    self.suspendedForLandscape = landscape;
+    NSNumber *last = objc_getAssociatedObject(self, @selector(syncLandscapeState));
+    if (last && last.boolValue == landscape) return;
+    objc_setAssociatedObject(self, @selector(syncLandscapeState), @(landscape), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    self.suspendedForLandscape = NO;
+    if (!last) return;
 
-    if (landscape) {
-        if (self.panRecognizer.enabled) {
-            self.panRecognizer.enabled = NO;
-            self.panRecognizer.enabled = YES;
-        }
-        if (self.currentPage != 0 && self.overlay) {
-            if (gExperimentalPagingEnabled) [self experimentalSetCurrentPage:0 forOverlay:self.overlay];
-            else                            [self stableSetCurrentPage:0 forOverlay:self.overlay];
-        }
-        self.userInteractionEnabled = NO;
-        self.hidden = YES;
-    } else {
-        self.hidden = NO;
-        self.userInteractionEnabled = YES;
-        [self captureCollectionBase];
-        [self layoutButtons];
+    if (self.panRecognizer.enabled) {
+        self.panRecognizer.enabled = NO;
+        self.panRecognizer.enabled = YES;
     }
+    if (self.overlay && (self.currentPage != 0 || gCurrentPage != 0)) {
+        self.currentPage = 0;
+        gCurrentPage = 0;
+        UIViewController *collection = ModuleCollection(self.overlay);
+        if (collection.view) {
+            CATransform3D t = collection.view.layer.sublayerTransform;
+            t.m41 = 0.0; t.m42 = 0.0; t.m43 = 0.0;
+            collection.view.layer.sublayerTransform = t;
+            CCAMediaPlayerView *player = (CCAMediaPlayerView *)[collection.view viewWithTag:kMediaPlayerTag];
+            if (player) [player fadeOut];
+        }
+        [CC26.shared applyHeaderMaterialHidden:NO forOverlay:self.overlay];
+        [CC26.shared syncModuleVisibilityForOverlay:self.overlay animated:NO];
+    }
+    self.hidden = gCCAModuleExpanded;
+    self.userInteractionEnabled = YES;
+    [self captureCollectionBase];
+    [self layoutButtons];
 }
 
 - (void)setFrame:(CGRect)frame {
@@ -1042,7 +1051,7 @@ static UIImage *CC26IndicatorSymbolForPage(NSUInteger index, CGFloat pointSize) 
     CGPoint p = [touch locationInView:host];
     CGFloat h = CGRectGetHeight(host.bounds);
     // leave the top (quick access buttons) and the bottom edge (swipe up to dismiss) alone
-    if (p.y < 60.0 || p.y > h - 110.0) return NO;
+    if (p.y < 60.0 || p.y > h - (CGRectGetWidth(host.bounds) > h ? 40.0 : 110.0)) return NO;
 
     for (UIView *v = touch.view; v && v != host; v = v.superview) {
         if (v == self) return NO;

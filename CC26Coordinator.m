@@ -438,6 +438,14 @@ return;
         targetCenter = CGPointMake(local.x + gridCardW * 0.5,
                                    local.y + span * (CGFloat)CC26MediaPageIndex() + gridCardH * 0.5);
     }
+    if (screenW > screenH && collectionView.window) {
+        // landscape: the same wide card as the expanded music module
+        CGRect r = CC26LandscapeCardRect(YES);
+        CGPoint local = [collectionView convertRect:CGRectMake(r.origin.x, r.origin.y, 0.0, 0.0) fromView:nil].origin;
+        targetBounds = CGRectMake(0, 0, r.size.width, r.size.height);
+        targetCenter = CGPointMake(local.x + r.size.width * 0.5,
+                                   local.y + span * (CGFloat)CC26MediaPageIndex() + r.size.height * 0.5);
+    }
 
     if (!CGRectEqualToRect(player.bounds, targetBounds)) {
         player.bounds = targetBounds;
@@ -517,6 +525,16 @@ return;
         targetBounds = CGRectMake(0.0, 0.0, grid.size.width, gridAvail);
         targetCenter = CGPointMake(floor(local.x + grid.size.width * 0.5),
                                    floor(local.y + span * (CGFloat)CC26ConnectivityPageIndex() + gridAvail * 0.5));
+    }
+    if (CGRectGetWidth(screenBounds) > screenH && collectionView.window) {
+        // landscape: the same wide layout and size as the expanded connectivity module
+        CGRect r = CC26LandscapeCardRect(NO);
+        page.fitsGrid = NO;
+        page.availableHeight = r.size.height;
+        CGPoint local = [collectionView convertRect:CGRectMake(r.origin.x, r.origin.y, 0.0, 0.0) fromView:nil].origin;
+        targetBounds = CGRectMake(0.0, 0.0, r.size.width, r.size.height);
+        targetCenter = CGPointMake(floor(local.x + r.size.width * 0.5),
+                                   floor(local.y + span * (CGFloat)CC26ConnectivityPageIndex() + r.size.height * 0.5));
     }
     if (!CGRectEqualToRect(page.bounds, targetBounds)) page.bounds = targetBounds;
     if (!CGPointEqualToPoint(page.center, targetCenter)) page.center = targetCenter;
