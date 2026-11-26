@@ -28,6 +28,41 @@
 @property (nonatomic, assign) NSUInteger swipeStartPage;
 @property (nonatomic, assign) CGFloat swipeStartOffset;
 @property (nonatomic, assign) CGFloat swipeOffset;
+@property (nonatomic, strong) NSMutableArray<UIScrollView *> *lockedScrollViews;
+@end
+
+@interface CCAPageIndicator (CC26ScrollLock)
+- (void)lockScrollingForIconDrag;
+- (void)unlockScrollingForIconDrag;
+@end
+
+// While the page icons are held or dragged, nothing else may move the pages: Control Center's own
+// scroll views would shift the collection under the scrub and leave pages misplaced or gone.
+@implementation CCAPageIndicator (CC26ScrollLock)
+- (void)lockScrollingForIconDrag {
+    if (self.lockedScrollViews) return;
+    self.lockedScrollViews = [NSMutableArray array];
+    UIPanGestureRecognizer *swipe = self.swipeRecognizer;
+    if (swipe) { swipe.enabled = NO; swipe.enabled = YES; }   // cancel a swipe that is only starting
+    UIView *root = self.overlay.view;
+    if (!root) return;
+    NSMutableArray<UIView *> *queue = [NSMutableArray arrayWithObject:root];
+    while (queue.count) {
+        UIView *v = queue.firstObject;
+        [queue removeObjectAtIndex:0];
+        if (v == self) continue;
+        if ([v isKindOfClass:UIScrollView.class] && ((UIScrollView *)v).scrollEnabled) {
+            ((UIScrollView *)v).scrollEnabled = NO;   // also cancels a drag already under way
+            [self.lockedScrollViews addObject:(UIScrollView *)v];
+        }
+        [queue addObjectsFromArray:v.subviews];
+    }
+}
+
+- (void)unlockScrollingForIconDrag {
+    for (UIScrollView *v in self.lockedScrollViews) v.scrollEnabled = YES;
+    self.lockedScrollViews = nil;
+}
 @end
 
 static CGFloat CC26Rubber(CGFloat overshoot, CGFloat dim) {
@@ -315,6 +350,7 @@ static UIImage *CC26IndicatorSymbolForPage(NSUInteger index, CGFloat pointSize) 
 
 - (void)didMoveToWindow {
     [super didMoveToWindow];
+    if (!self.window) [self unlockScrollingForIconDrag];   // Control Center closed mid-hold
     [self syncLandscapeState];
 }
 
@@ -388,6 +424,7 @@ static UIImage *CC26IndicatorSymbolForPage(NSUInteger index, CGFloat pointSize) 
         objc_setAssociatedObject(button, @selector(tapped:), @(page), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         [button addTarget:self action:@selector(buttonTouchDown:) forControlEvents:UIControlEventTouchDown];
         [button addTarget:self action:@selector(buttonTapped:) forControlEvents:UIControlEventTouchUpInside];
+        [button addTarget:self action:@selector(buttonTouchAbandoned:) forControlEvents:UIControlEventTouchUpOutside | UIControlEventTouchCancel];
         [self addSubview:button];
     }
     [self layoutButtons];
@@ -490,6 +527,7 @@ static UIImage *CC26IndicatorSymbolForPage(NSUInteger index, CGFloat pointSize) 
     if (!collection.view) return;
 
     self.restHostFrame = self.frame;
+    [self lockScrollingForIconDrag];
 
     self.transitionActive = YES;
     self.scrubbingActive = YES;
@@ -621,6 +659,7 @@ static UIImage *CC26IndicatorSymbolForPage(NSUInteger index, CGFloat pointSize) 
 }
 
 - (void)finishInteractiveTransitionWithTargetPage:(NSUInteger)targetPage {
+    [self unlockScrollingForIconDrag];
     if (!self.overlay || !self.transitionActive) return;
 
     UIViewController *collection = ModuleCollection(self.overlay);
@@ -775,6 +814,7 @@ static UIImage *CC26IndicatorSymbolForPage(NSUInteger index, CGFloat pointSize) 
 
 - (void)buttonTouchDown:(UIButton *)sender {
     if (!gExperimentalPagingEnabled) return;
+    if (self.swiping || self.settling) return;   // the pages are already being scrolled
     if (!self.overlay || !gPagingEnabled || self.pageCount <= 1) return;
     UIViewController *collection = ModuleCollection(self.overlay);
     if (!collection.view) return;
@@ -795,9 +835,23 @@ static UIImage *CC26IndicatorSymbolForPage(NSUInteger index, CGFloat pointSize) 
     [self updateInteractiveTransitionWithProgress:(CGFloat)targetPage touchY:touchY];
 }
 
+// A hold that ends without a tap and without the scrub pan taking over would leave the
+// transition (and the scroll lock) open: settle back on the current page. The check runs a
+// turn later, so a pan that cancelled the button's touch has set dragging by then.
+- (void)buttonTouchAbandoned:(UIButton *)sender {
+    __weak CCAPageIndicator *weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        CCAPageIndicator *s = weakSelf;
+        if (!s || s.dragging || s.swiping || s.settling) return;
+        if (s.transitionActive && s.scrubbingActive) [s finishInteractiveTransitionWithTargetPage:s.currentPage];
+        else [s unlockScrollingForIconDrag];
+    });
+}
+
 - (void)buttonTapped:(UIButton *)sender {
     if (!self.overlay || !gPagingEnabled) return;
     if (self.dragging) return;
+    if (self.swiping || self.settling) return;
 
     NSNumber *page = objc_getAssociatedObject(sender, @selector(tapped:));
     if (!page) return;
@@ -1208,6 +1262,7 @@ static UIImage *CC26IndicatorSymbolForPage(NSUInteger index, CGFloat pointSize) 
     if (!gExperimentalPagingEnabled) return NO;
     if (gestureRecognizer == self.panRecognizer) {
         if (!gPagingEnabled || self.pageCount <= 1) return NO;
+        if (self.swiping || self.settling) return NO;
         UIPanGestureRecognizer *pan = (UIPanGestureRecognizer *)gestureRecognizer;
         CGPoint velocity = [pan velocityInView:self];
         return fabs(velocity.y) > fabs(velocity.x);

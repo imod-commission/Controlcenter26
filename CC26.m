@@ -1309,11 +1309,22 @@ void CC26ConfigureConnectivity(UIViewController *controller) {
     };
     for (NSString *name in visible) {
         UIView *view = CC26ConnectivityChild(controller, name).view;
-        view.frame = visible[name].CGRectValue;
+        if (!view) continue;
+        // coming back from expanded the buttons were invisible at the stock expanded spots: put them
+        // in place at once and let only the fade show, instead of sliding in from the stock grid
+        BOOL wasHidden = view.hidden || view.alpha < 0.99;
+        void (^place)(void) = ^{
+            view.frame = visible[name].CGRectValue;
+            // the button lays its stock glyph out for the new size first, so the replacement
+            // glyph is measured where it ends up, not where it was in the old layout
+            [view layoutIfNeeded];
+            CC26ReplaceStockGlyph(view, CC26StockGlyphNames(name), cell * 0.40);
+        };
+        if (wasHidden) [UIView performWithoutAnimation:place];
+        else place();
         view.hidden = NO;
         view.alpha = 1.0;
         view.userInteractionEnabled = YES;
-        CC26ReplaceStockGlyph(view, CC26StockGlyphNames(name), cell * 0.40);
     }
     CGFloat naturalMiniCell = floor(cell * 0.444);
     CGFloat naturalMiniGap = cell - naturalMiniCell * 2.0;
