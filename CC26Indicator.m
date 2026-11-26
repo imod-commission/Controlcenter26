@@ -264,7 +264,7 @@ void CC26PlayOpenStretch(UIViewController *overlay) {
     if (!gEnabled || !overlay) return;
     UIViewController *collection = ModuleCollection(overlay);
     if (!collection.view) return;
-    BOOL fromTop = (CGRectGetHeight(UIScreen.mainScreen.bounds) >= 800.0);
+    BOOL fromTop = CC26IsNotchedScreen();
     CC26StretchSettleEx(collection.view, fromTop ? -1 : 1, 2600.0, YES);   // one way only: no bounce back
 }
 

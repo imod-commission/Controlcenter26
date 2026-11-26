@@ -316,7 +316,7 @@ static void CC26Hook_CCUIModuleCollectionView_layoutSubviews(CCUIModuleCollectio
         [scroll setContentOffset:CGPointZero animated:NO];
     }
 
-    BOOL notched = (CGRectGetHeight(UIScreen.mainScreen.bounds) >= 800.0);
+    BOOL notched = CC26IsNotchedScreen();
     if (!notched && !gPagerScrubbing) {
         CGFloat span = PageSpan();
         if (span > 0.0) {
@@ -431,7 +431,7 @@ static void CC26Hook_CCUIModularControlCenterOverlayViewController_setPresentati
     BOOL stateChanged = !lastState || lastState.integerValue != state;
     objc_setAssociatedObject(overlay, kLastPresentationStateKey, @(state), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 
-    BOOL notched = (CGRectGetHeight(UIScreen.mainScreen.bounds) >= 800.0);
+    BOOL notched = CC26IsNotchedScreen();
     CCAMediaPlayerView *player = (CCAMediaPlayerView *)[overlay.view viewWithTag:kMediaPlayerTag];
 
     UIView *connectivityPage = [ModuleCollection(overlay).view viewWithTag:kConnectivityPageTag];

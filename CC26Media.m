@@ -257,7 +257,7 @@ static void InitMediaRemote(void) {
     if (self.embedded) return;   // the expanded-module copy is placed by the tweak, not mirrored
     UIWindow *tickWindow = self.window;
     if (!tickWindow || tickWindow.hidden || tickWindow.alpha < 0.01) return;   // Control Center not on screen
-    BOOL notched = (CGRectGetHeight(UIScreen.mainScreen.bounds) >= 800.0);
+    BOOL notched = CC26IsNotchedScreen();
     if (self.isAnimatingIn && !notched) return;
 
     // findSampleModuleView walks the whole module collection; this runs every frame while
@@ -296,7 +296,7 @@ static void InitMediaRemote(void) {
     [self.layer removeAllAnimations];
     self.isAnimatingIn = NO;
     self.transform = CGAffineTransformIdentity;
-    BOOL notched = (CGRectGetHeight(UIScreen.mainScreen.bounds) >= 800.0);
+    BOOL notched = CC26IsNotchedScreen();
     self.alpha = notched ? 0.0 : 1.0;
     self.cachedSampleView = nil;
     if (self.window) [self startMirroring];
@@ -304,7 +304,7 @@ static void InitMediaRemote(void) {
 }
 
 - (void)fadeIn {
-    BOOL notched = (CGRectGetHeight(UIScreen.mainScreen.bounds) >= 800.0);
+    BOOL notched = CC26IsNotchedScreen();
     if (notched) {
         [self.layer removeAllAnimations];
         [UIView animateWithDuration:0.30

@@ -71,7 +71,7 @@
 }
 
 - (void)syncModuleVisibilityForOverlay:(UIViewController *)overlay animated:(BOOL)animated {
-    BOOL notched = (CGRectGetHeight(UIScreen.mainScreen.bounds) >= 800.0);
+    BOOL notched = CC26IsNotchedScreen();
     if (notched) return;
 
     UIViewController *collection = ModuleCollection(overlay);
@@ -105,7 +105,7 @@
 }
 
 - (void)restoreModuleVisibilityForOverlay:(UIViewController *)overlay {
-    BOOL notched = (CGRectGetHeight(UIScreen.mainScreen.bounds) >= 800.0);
+    BOOL notched = CC26IsNotchedScreen();
     if (notched) return;
 
     UIViewController *collection = ModuleCollection(overlay);
@@ -123,7 +123,7 @@
 }
 
 - (void)applyHeaderMaterialHidden:(BOOL)hidden forOverlay:(UIViewController *)overlay {
-    BOOL notched = (CGRectGetHeight(UIScreen.mainScreen.bounds) >= 800.0);
+    BOOL notched = CC26IsNotchedScreen();
     if (notched) return;
     if (!overlay.view) return;
 
@@ -143,7 +143,7 @@
 }
 
 - (void)adjustStatusBarForOverlay:(UIViewController *)overlay {
-    BOOL notched = (CGRectGetHeight(UIScreen.mainScreen.bounds) >= 800.0);
+    BOOL notched = CC26IsNotchedScreen();
     if (notched) return;
     if (!overlay || !overlay.view) return;
 
@@ -389,7 +389,7 @@ return;
     CGFloat screenH = CGRectGetHeight(screenBounds);
     CGFloat span = PageSpan();
 
-    BOOL notched = (screenH >= 800.0);
+    BOOL notched = CC26IsNotchedScreen();
 
     CGFloat minTop = notched ? 100.0 : 145.0;
     CGFloat bottomMargin = 20.0;
@@ -476,7 +476,7 @@ return;
     CGRect screenBounds = UIScreen.mainScreen.bounds;
     CGFloat screenH = CGRectGetHeight(screenBounds);
     CGFloat span = PageSpan();
-    BOOL notched = (screenH >= 800.0);
+    BOOL notched = CC26IsNotchedScreen();
 
     // usable band: below the status bar (carrier / battery row) and above the bottom edge,
     // computed from the device's own safe area so it fits every resolution

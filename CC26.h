@@ -81,6 +81,13 @@ CGFloat CC26SpringVelocity(CGFloat velocity);    // bounce off -> 0.0
 CGFloat CC26SpringCriticalDamping(CGFloat stiffness, CGFloat bouncyDamping); // for CASpringAnimation
 
 CGFloat calculatedRadius(CGRect visibleRect, CGFloat radius);
+// Notched (Face ID) screen, whatever the orientation: the screen height alone is 390 in landscape,
+// which sent this iPhone down the home-button code paths there.
+static inline BOOL CC26IsNotchedScreen(void) {
+    CGSize s = UIScreen.mainScreen.bounds.size;
+    return MAX(s.width, s.height) >= 800.0;
+}
+
 // A module at least 2x2 cells (2x2, 3x2, 4x2...) gets the iOS 26 "semi square" corner, not a
 // capsule: both sides 130-200 pt tall, at most four cells wide.
 static inline BOOL CC26SemiSquareSize(CGSize sz) {

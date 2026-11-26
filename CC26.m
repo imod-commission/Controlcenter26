@@ -1116,7 +1116,7 @@ static CGRect CC26MediaCardRectInWindow(UIWindow *window) {
         CGFloat h = MIN(floor(w * 1.8), CGRectGetHeight(screen) - 160.0);
         return CGRectMake(floor((CGRectGetWidth(screen) - w) * 0.5), 110.0, w, h);
     }
-    BOOL notched = CGRectGetHeight(screen) >= 800.0;
+    BOOL notched = CC26IsNotchedScreen();
     CGFloat bottomMargin = window.safeAreaInsets.bottom + (notched ? 30.0 : 24.0);
     CGFloat avail = MAX(200.0, CGRectGetHeight(screen) - grid.origin.y - bottomMargin);
     CGFloat scale = MIN(grid.size.width / 451.0, avail / 808.0);
