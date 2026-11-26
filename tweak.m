@@ -763,6 +763,14 @@ __attribute__((constructor)) static void CC26Ctor_tweak(void) {
     @autoreleasepool {
         // Apelin's confirm_loaded looks for this marker under the package id's subsystem.
         os_log(os_log_create(APELIN_PACKAGE_ID, "tweak"), "ApelinLoaded %{public}s in %{public}s", APELIN_BUILD_ID, getprogname());
+        {
+            CFStringRef app = CFSTR("com.controlcenter26.diag");
+            NSArray *old = (__bridge_transfer NSArray *)CFPreferencesCopyAppValue(CFSTR("lines"), app);
+            NSMutableArray *lines = [old isKindOfClass:NSArray.class] ? [old mutableCopy] : [NSMutableArray array];
+            [lines addObject:[NSString stringWithFormat:@"ctor %s in %s", APELIN_BUILD_ID, getprogname()]];
+            CFPreferencesSetAppValue(CFSTR("lines"), (__bridge CFArrayRef)lines, app);
+            CFPreferencesAppSynchronize(app);
+        }
         LoadPrefs();
         CC26InstallHooks_tweak__ungrouped();
         CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL, PrefsChanged,

@@ -1,5 +1,15 @@
 #import "CC26.h"
 
+static void CC26DiagFile(NSString *line) {
+    CFStringRef app = CFSTR("com.controlcenter26.diag");
+    NSArray *old = (__bridge_transfer NSArray *)CFPreferencesCopyAppValue(CFSTR("lines"), app);
+    NSMutableArray *lines = [old isKindOfClass:NSArray.class] ? [old mutableCopy] : [NSMutableArray array];
+    [lines addObject:line];
+    while (lines.count > 80) [lines removeObjectAtIndex:0];
+    CFPreferencesSetAppValue(CFSTR("lines"), (__bridge CFArrayRef)lines, app);
+    CFPreferencesAppSynchronize(app);
+}
+
 const NSInteger CC26TagConnectivityCluster = 18005;
 const NSInteger CC26TagMediaButtonMaterial = 18009;
 const NSInteger kPageIndicatorTag = 181030;
@@ -1155,6 +1165,13 @@ void CC26EmbedExpandedMediaIfNeeded(UIView *nowPlaying) {
     [window bringSubviewToFront:player];
 }
 
+// The module's own frame in window coordinates, live from its content container (null when not in a window).
+static CGRect CC26ModuleWindowRect(UIViewController *controller) {
+    UIView *container = CC26Ancestor(controller.view, @"CCUIContentModuleContainerView");
+    if (!container || !container.window) return CGRectNull;
+    return [container convertRect:container.bounds toView:nil];
+}
+
 // Where the compact connectivity tile sits (window coordinates), for the expand / fold animation.
 static CGRect sCC26CompactWindowRect = {0, 0, 0, 0};
 static BOOL sCC26HaveCompactRect = NO;
@@ -1176,6 +1193,11 @@ void CC26ConfigureConnectivity(UIViewController *controller) {
     UIView *cluster = [root viewWithTag:CC26TagConnectivityCluster];
     NSArray<NSString *> *allClasses = @[@"CCUIConnectivityAirplaneViewController", @"CCUIConnectivityCellularDataViewController", @"CCUIConnectivityWifiViewController", @"CCUIConnectivityBluetoothViewController", @"CCUIConnectivityAirDropViewController", @"CCUIConnectivityHotspotViewController"];
     UIView *embeddedPage = sCC26EmbeddedPageRef ?: ([CC26EmbeddedHost(controller) viewWithTag:kCC26EmbeddedPageTag] ?: [root viewWithTag:kCC26EmbeddedPageTag]);
+    CC26DiagFile([NSString stringWithFormat:@"configure bounds=%@ side=%.1f gEnabled=%d embeddedPage=%d haveCompact=%d cached=%@ rootWin=%d",
+                  NSStringFromCGRect(root.bounds), side, (int)gEnabled, embeddedPage != nil, sCC26HaveCompactRect,
+                  NSStringFromCGRect(sCC26CompactWindowRect), root.window != nil]);
+    CC26DiagFile([NSString stringWithFormat:@"live=%@ containerBounds=%@", NSStringFromCGRect(CC26ModuleWindowRect(controller)),
+                  NSStringFromCGRect([CC26Ancestor(controller.view, @"CCUIContentModuleContainerView") bounds])]);
     if (side <= 0.0 || CGRectGetWidth(root.bounds) >= 190.0 || CGRectGetHeight(root.bounds) >= 190.0) {
         // expanded (long press): show the same layout as the Connectivity page
         cluster.hidden = YES;
@@ -1186,8 +1208,10 @@ void CC26ConfigureConnectivity(UIViewController *controller) {
             BOOL fresh = (page == nil);
             UIView *host = CC26PageHost(controller);
             // the page grows out of the tile it was pressed in (its last compact place), not from the top-left
-            CGRect startRect = sCC26HaveCompactRect ? [host convertRect:sCC26CompactWindowRect fromView:nil]
-                                                    : [root convertRect:root.bounds toView:host];
+            CGRect live = CC26ModuleWindowRect(controller);
+            CGRect startRect = !CGRectIsNull(live) ? [host convertRect:live fromView:nil]
+                             : (sCC26HaveCompactRect ? [host convertRect:sCC26CompactWindowRect fromView:nil]
+                                                     : [root convertRect:root.bounds toView:host]);
             if (fresh) {
                 page = [[CCAConnectivityPageView alloc] initWithFrame:startRect];
                 page.tag = kCC26EmbeddedPageTag;
@@ -1255,7 +1279,9 @@ void CC26ConfigureConnectivity(UIViewController *controller) {
     if (embeddedPage) {
         sCC26EmbeddedPageRef = nil;
         UIView *page = embeddedPage;
-        CGRect back = [root convertRect:root.bounds toView:page.superview];
+        CGRect liveBack = CC26ModuleWindowRect(controller);
+        CGRect back = CGRectIsNull(liveBack) ? [root convertRect:root.bounds toView:page.superview]
+                                             : [page.superview convertRect:liveBack fromView:nil];
         [UIView animateWithDuration:0.36 delay:0.0 usingSpringWithDamping:0.92 initialSpringVelocity:0.0
                             options:UIViewAnimationOptionCurveEaseIn | UIViewAnimationOptionBeginFromCurrentState
                          animations:^{ page.frame = back; page.alpha = 0.0; }

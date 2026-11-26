@@ -702,6 +702,10 @@ CGFloat CC26ConnectivityExpandedHeightForWidth(CGFloat width) {
     CCAConnectivityTile *tile = (CCAConnectivityTile *)gesture.view;
     NSString *name = tile.controllerName ?: @"";
     NSString *kind = [name containsString:@"Wifi"] ? @"wifi" : ([name containsString:@"Bluetooth"] ? @"bluetooth" : ([name containsString:@"AirDrop"] ? @"airdrop" : nil));
+    {
+        void CCADiagFile(NSString *line);
+        CCADiagFile([NSString stringWithFormat:@"held name=%@ kind=%@ gMenu=%d tile=%@", name, kind ?: @"-", (int)gMenu26, NSStringFromCGRect(tile.frame)]);
+    }
     if (!kind || !self.tiles.count) return;
     Haptic();
     if (!gMenu26) {   // iOS 18 mode: the stock iOS 16 menu instead of our panel

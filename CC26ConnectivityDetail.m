@@ -1,4 +1,14 @@
 #import "CC26.h"
+#import <os/log.h>
+void CCADiagFile(NSString *line) {
+    CFStringRef app = CFSTR("com.controlcenter26.diag");
+    NSArray *old = (__bridge_transfer NSArray *)CFPreferencesCopyAppValue(CFSTR("lines"), app);
+    NSMutableArray *lines = [old isKindOfClass:NSArray.class] ? [old mutableCopy] : [NSMutableArray array];
+    [lines addObject:line];
+    while (lines.count > 80) [lines removeObjectAtIndex:0];
+    CFPreferencesSetAppValue(CFSTR("lines"), (__bridge CFArrayRef)lines, app);
+    CFPreferencesAppSynchronize(app);
+}
 #import <UIKit/UIKit.h>
 #import <dlfcn.h>
 #import <objc/message.h>
@@ -400,6 +410,9 @@ static UIColor *CCAMenuHighlight(void) {
     // fold back into the tile it grew from
     CGPoint to = CGPointMake(CGRectGetMidX(self.anchorRect), CGRectGetMidY(self.anchorRect));
     CGPoint from = self.center;
+    CCADiagFile([NSString stringWithFormat:@"close anchor=%@ center=%@ frame=%@ super=%@ superBounds=%@",
+                 NSStringFromCGRect(self.anchorRect), NSStringFromCGPoint(from), NSStringFromCGRect(self.frame),
+                 NSStringFromClass(self.superview.class), NSStringFromCGRect(self.superview.bounds)]);
     [UIView animateWithDuration:0.28 delay:0.0 options:UIViewAnimationOptionCurveEaseIn animations:^{
         self.alpha = 0.0;
         self.transform = CGAffineTransformConcat(CGAffineTransformMakeScale(0.25, 0.25),
@@ -567,6 +580,9 @@ void CC26ConnectivityDismissAllDetails(void) {
 
 static UIView *CCAShowMenu(UIView *container, NSString *kind, CGRect anchor) {
     if (!container) return nil;
+    CCADiagFile([NSString stringWithFormat:@"menu cont=%@ bounds=%@ win=%d anchor=%@ winAnchor=%@",
+                 NSStringFromClass(container.class), NSStringFromCGRect(container.bounds), container.window != nil,
+                 NSStringFromCGRect(anchor), NSStringFromCGRect(container.window ? [container convertRect:anchor toView:nil] : CGRectZero)]);
     [[container viewWithTag:kCCADetailTag + 1] removeFromSuperview];
     [[container viewWithTag:kCCADetailTag] removeFromSuperview];
     CGFloat W = CGRectGetWidth(container.bounds), H = CGRectGetHeight(container.bounds);
