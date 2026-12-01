@@ -21,6 +21,11 @@
 - `CC26Edit.m`: `CC26SizeAllowed` lists allowed sizes (up to 4 wide). Resizing past the right edge moves the origin left
   (preview and `commitResize:`) instead of trimming the width. Sizes persist in `com.controlcenter26.preferences` → `EditGridSizes`.
 
+## Module guard
+- `CC26ModuleGuard.m` hooks `-[CCUIModuleInstanceManager _instantiateModuleWithMetadata:]`: logs every module it loads
+  (subsystem `com.controlcenter26`, category `modules`) and skips one whose principal class is not a registered class
+  (a SpringBoard crash at 0x10 in `conformsToProtocol:` seen when a third-party app opened the camera).
+
 ## Test
 - Install with `apelin_package_install`, confirm with `apelin_package_confirm_loaded` target SpringBoard, `respring: true`.
 - Depends on ellekit/mobilesubstrate, CCSupport (`com.opa334.ccsupport`), PreferenceLoader.

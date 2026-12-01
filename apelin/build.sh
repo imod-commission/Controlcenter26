@@ -58,7 +58,7 @@ build "$LIB/MobileSubstrate/DynamicLibraries/ControlCenter26.dylib" \
      -install_name /Library/MobileSubstrate/DynamicLibraries/ControlCenter26.dylib" "" \
     tweak.m CC26.m CC26Anim.m CC26Indicator.m CC26Media.m CC26Coordinator.m CC26Design.m \
     CC26Edit.m CC26LIQ.m CC26Connectivity.m CC26ConnectivityDetail.m CC26SliderStretch.m \
-    CC26Localization.m CC26Sizes.m
+    CC26Localization.m CC26Sizes.m CC26ModuleGuard.m
 cp ControlCenter26.plist "$LIB/MobileSubstrate/DynamicLibraries/ControlCenter26.plist"
 
 # Settings ▸ Control Center: page headers in the included list (com.apple.Preferences only).
