@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.2
+
+### Fixes
+- Control Center no longer crashes SpringBoard into safe mode when an app such as WhatsApp or LINE opens the camera.
+- The Page modules now declare the Control Center module protocols, so the system accepts them.
+- A module whose class is no longer valid is skipped instead of crashing SpringBoard. Logged under subsystem `com.controlcenter26`, category `modules`.
+
+### Packaging
+- Package `com.controlcenter26` 1.2 for roothide (arm64e) and rootless (arm64 and arm64e).
+
 ## 1.1
 
 ### Landscape

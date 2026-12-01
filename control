@@ -1,6 +1,6 @@
 Package: com.controlcenter26
 Name: controlcenter26
-Version: 1.1
+Version: 1.2
 Architecture: iphoneos-arm
 Description: A tweak that makes the control center similar to that of ios 26
 Maintainer: Pala and Lionel
