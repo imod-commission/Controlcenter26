@@ -25,6 +25,8 @@
 - `CC26ModuleGuard.m` hooks `-[CCUIModuleInstanceManager _instantiateModuleWithMetadata:]`: logs every module it loads
   (subsystem `com.controlcenter26`, category `modules`) and skips one whose principal class is not a registered class
   (a SpringBoard crash at 0x10 in `conformsToProtocol:` seen when a third-party app opened the camera).
+- That crash's receiver was the `CC26PageNModule` class. Module bundles (`modulebundles/PageBreak.m`, `Module.m`) must
+  adopt `CCUIContentModule` (module) and `CCUIContentModuleContentViewController` (VC), declared there by name.
 
 ## Test
 - Install with `apelin_package_install`, confirm with `apelin_package_confirm_loaded` target SpringBoard, `respring: true`.

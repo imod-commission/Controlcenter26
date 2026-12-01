@@ -7,6 +7,13 @@
 #import <UIKit/UIKit.h>
 #import <dlfcn.h>
 
+// ControlCenterUIKit's protocols, declared by name (the runtime matches protocols by name), so
+// the stock loader accepts the module; see PageBreak.m.
+@protocol CCUIContentModuleContentViewController <NSObject>
+@end
+@protocol CCUIContentModule <NSObject>
+@end
+
 #ifndef CC26_KIND
 #define CC26_KIND 0
 #endif
@@ -26,7 +33,7 @@ static UIColor *CC26OnColor(void) {
     }
 }
 
-@interface CC26_VC_CLASS : UIViewController
+@interface CC26_VC_CLASS : UIViewController <CCUIContentModuleContentViewController>
 @end
 
 @implementation CC26_VC_CLASS {
@@ -118,7 +125,7 @@ static UIColor *CC26OnColor(void) {
 - (BOOL)shouldBeginTransitionToExpandedContentModule { return NO; }
 @end
 
-@interface CC26_MODULE_CLASS : NSObject
+@interface CC26_MODULE_CLASS : NSObject <CCUIContentModule>
 @property (nonatomic, strong) id contentModuleContext;
 @end
 

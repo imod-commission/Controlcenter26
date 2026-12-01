@@ -5,7 +5,16 @@
 // CC26DividerPlanForPass). Without the tweak the divider is an empty, clear tile that does nothing.
 #import <UIKit/UIKit.h>
 
-@interface CC26_VC_CLASS : UIViewController
+// ControlCenterUIKit's protocols, declared by name: the runtime matches a protocol by its name,
+// so these conform to the ones SpringBoard checks. Without them the stock loader rejects the
+// module (conformsToProtocol: NO) and a later refresh of the module instances, such as when an
+// app starts the camera, crashes SpringBoard on the rejected class.
+@protocol CCUIContentModuleContentViewController <NSObject>
+@end
+@protocol CCUIContentModule <NSObject>
+@end
+
+@interface CC26_VC_CLASS : UIViewController <CCUIContentModuleContentViewController>
 @end
 
 @implementation CC26_VC_CLASS
@@ -21,7 +30,7 @@
 - (BOOL)shouldBeginTransitionToExpandedContentModule { return NO; }
 @end
 
-@interface CC26_MODULE_CLASS : NSObject
+@interface CC26_MODULE_CLASS : NSObject <CCUIContentModule>
 @property (nonatomic, strong) id contentModuleContext;
 @end
 
